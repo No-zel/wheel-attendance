@@ -1,0 +1,469 @@
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
+import type { AddressInfo } from 'node:net';
+import supertest from 'supertest';
+import sharp from 'sharp';
+import { io as connect, type Socket } from 'socket.io-client';
+import { readEnv } from '../src/config/env.js';
+import { createDb, migrationConfig } from '../src/database/db.js';
+import { seedDevelopment } from '../src/database/seeds/development.js';
+import { createApplication } from '../src/app.js';
+import { hashPassword } from '../src/utils/password.js';
+import type { RaffleDraw, EventSummary } from '@wheel/shared';
+const url = process.env.TEST_DATABASE_URL;
+if (!url || !new URL(url).pathname.endsWith('_test') || url === process.env.DATABASE_URL)
+  throw new Error('A dedicated _test PostgreSQL database is required.');
+const schema = `wheel_raffle_${randomUUID().replaceAll('-', '')}`,
+  owner = createDb(url),
+  scoped = new URL(url);
+scoped.searchParams.set('options', `-csearch_path=${schema}`);
+const db = createDb(scoped.toString()),
+  password = randomBytes(24).toString('hex'),
+  env = readEnv({
+    ...process.env,
+    NODE_ENV: 'test',
+    DATABASE_URL: scoped.toString(),
+    SESSION_SECRET: randomBytes(48).toString('hex'),
+  });
+let app: ReturnType<typeof createApplication>,
+  baseUrl: string,
+  eventId: string,
+  prizeId: string,
+  firstDraw: RaffleDraw,
+  firstWinner: string;
+type Auth = { agent: ReturnType<typeof supertest.agent>; csrf: string; cookie: string };
+let admin: Auth, staff: Auth, operator: Auth;
+const sockets: Socket[] = [];
+async function start() {
+  app = createApplication(env, db);
+  await new Promise<void>((resolve) => app.server.listen(0, '127.0.0.1', resolve));
+  baseUrl = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`;
+}
+async function login(email = 'admin@example.test'): Promise<Auth> {
+  const agent = supertest.agent(app.app),
+    csrf = (await agent.get('/api/auth/csrf').expect(200)).body.csrfToken,
+    response = await agent
+      .post('/api/auth/login')
+      .set('X-CSRF-Token', csrf)
+      .send({ email, password })
+      .expect(200);
+  const cookies = response.headers['set-cookie'];
+  const cookie = Array.isArray(cookies) ? cookies[0]! : cookies!;
+  return { agent, csrf: response.body.csrfToken, cookie };
+}
+function post(path: string, body: object = {}, actor = admin) {
+  return actor.agent.post(`/api${path}`).set('X-CSRF-Token', actor.csrf).send(body);
+}
+function put(path: string, body: object, actor = admin) {
+  return actor.agent.put(`/api${path}`).set('X-CSRF-Token', actor.csrf).send(body);
+}
+async function eventSettings(values: Partial<EventSummary>) {
+  const current = (await admin.agent.get('/api/events').expect(200)).body.items.find(
+    (e: EventSummary) => e.id === eventId,
+  );
+  await put(`/events/${eventId}`, { ...current, ...values }).expect(200);
+}
+async function newPrize(name: string, quantity = 1, allowPreviousWinners = false) {
+  return (
+    await post('/prizes', {
+      eventId,
+      name,
+      category: 'Minor Prize',
+      quantity,
+      drawOrder: 1,
+      allowPreviousWinners,
+    }).expect(201)
+  ).body.prize.id as string;
+}
+async function draw(prize = prizeId, requestId = randomUUID()) {
+  return (await post(`/raffle/${eventId}/draw`, { prizeId: prize, requestId }).expect(201)).body
+    .draw as RaffleDraw;
+}
+async function revealed(id: string) {
+  const expires = Date.now() + 8000;
+  while (Date.now() < expires) {
+    const state = (await admin.agent.get(`/api/raffle/${eventId}/state`).expect(200)).body;
+    if (state.draw?.id === id && state.draw.status !== 'spinning') return state.draw as RaffleDraw;
+    await delay(100);
+  }
+  throw new Error('Server did not reveal the saved draw within deadline');
+}
+async function confirm(id: string) {
+  return (await post(`/raffle/${eventId}/draws/${id}/confirm`).expect(200)).body;
+}
+before(async () => {
+  await owner.raw(`CREATE SCHEMA ${schema}`);
+  await db.migrate.latest(migrationConfig);
+  await seedDevelopment(
+    db,
+    {
+      NODE_ENV: 'test',
+      SEED_ADMIN_EMAIL: 'admin@example.test',
+      SEED_ADMIN_PASSWORD: password,
+      SEED_STAFF_EMAIL: 'staff@example.test',
+      SEED_STAFF_PASSWORD: password,
+    },
+    500,
+  );
+  await db('users').insert({
+    email: 'operator@example.test',
+    name: 'Raffle Operator',
+    role: 'raffle_operator',
+    password_hash: await hashPassword(password),
+  });
+  eventId = (await db('events').first()).id;
+  await start();
+  admin = await login();
+  staff = await login('staff@example.test');
+  operator = await login('operator@example.test');
+  await eventSettings({ spinDurationMs: 3000, registrationOpen: true, selfServiceEnabled: true });
+});
+after(async () => {
+  sockets.forEach((s) => s.disconnect());
+  if (app) await app.close();
+  await db.destroy();
+  await owner.raw(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
+  await owner.destroy();
+});
+
+test('roles protect prize mutations, snapshots and raffle operations', async () => {
+  await supertest(app.app).get(`/api/raffle/${eventId}/state`).expect(401);
+  await staff.agent.get(`/api/raffle/${eventId}/state`).expect(403);
+  await post(
+    '/prizes',
+    { eventId, name: 'Forbidden', category: 'Minor Prize', quantity: 1 },
+    operator,
+  ).expect(403);
+  await operator.agent.get(`/api/prizes?eventId=${eventId}`).expect(200);
+  await post(
+    `/raffle/${eventId}/draw`,
+    { prizeId: randomUUID(), requestId: randomUUID() },
+    staff,
+  ).expect(403);
+});
+test('prizes are versioned, image-validated and event scoped', async () => {
+  prizeId = await newPrize('Test grand prize', 2);
+  const prize = (
+    await admin.agent.get(`/api/prizes?eventId=${eventId}`).expect(200)
+  ).body.items.find((p: { id: string }) => p.id === prizeId);
+  await put(`/prizes/${prizeId}`, { ...prize, description: 'Original prize description' }).expect(
+    200,
+  );
+  await put(`/prizes/${prizeId}`, { ...prize, name: 'Stale edit' }).expect(409);
+  const png = await sharp({ create: { width: 16, height: 16, channels: 3, background: '#c9a45c' } })
+    .png()
+    .toBuffer();
+  await admin.agent
+    .post(`/api/prizes/${prizeId}/image?eventId=${eventId}`)
+    .set('X-CSRF-Token', admin.csrf)
+    .attach('file', png, 'prize.png')
+    .expect(204);
+  await admin.agent
+    .post(`/api/prizes/${prizeId}/image?eventId=${eventId}`)
+    .set('X-CSRF-Token', admin.csrf)
+    .attach('file', Buffer.from('<svg/>'), 'fake.png')
+    .expect(400);
+  await post(`/raffle/${eventId}/draw`, { prizeId: randomUUID(), requestId: randomUUID() }).expect(
+    409,
+  );
+});
+test('eligibility handles present-only, all registered, inactive and department restrictions', async () => {
+  const path = `/api/raffle/${eventId}/pool?prizeId=${prizeId}`;
+  assert.equal((await admin.agent.get(path).expect(200)).body.items.length, 360);
+  await eventSettings({ presentOnly: false });
+  assert.equal((await admin.agent.get(path).expect(200)).body.items.length, 500);
+  const department = await db('departments').first();
+  await eventSettings({ eligibleDepartmentId: department.id });
+  const count = Number(
+    (await db('participants').where('department_id', department.id).count('* as count').first())!
+      .count,
+  );
+  assert.equal((await admin.agent.get(path).expect(200)).body.items.length, count);
+  await eventSettings({ eligibleDepartmentId: null });
+});
+test('public waiting preview exposes wheel names, eligible count and prize branding only', async () => {
+  const response = await supertest(app.app)
+    .get('/api/public/events/christmas-2026/raffle')
+    .expect(200);
+  assert.equal(response.body.draw, null);
+  assert.equal(response.body.waiting.eligibleCount, 500);
+  assert.equal(response.body.waiting.wheelNames.length, 500);
+  assert.ok(response.body.waiting.wheelNames.every((name: unknown) => typeof name === 'string'));
+  assert.equal(typeof response.body.waiting.prize.name, 'string');
+  assert.equal(response.body.waiting.items, undefined);
+  assert.equal(response.body.waiting.participants, undefined);
+  assert.equal(response.body.waiting.prize.employeeId, undefined);
+  await supertest(app.app)
+    .get(`/api/public/events/christmas-2026/prizes/${prizeId}/image`)
+    .expect('Content-Type', /image\/png/)
+    .expect(200);
+  await supertest(app.app)
+    .get(`/api/public/events/private-event/prizes/${prizeId}/image`)
+    .expect(404);
+  await supertest(app.app)
+    .get(`/api/public/events/christmas-2026/prizes/${randomUUID()}/image`)
+    .expect(404);
+});
+
+test('12 concurrent draw requests select one winner, freeze 500 entries and reserve one unit', async () => {
+  const results = await Promise.all(
+    Array.from({ length: 12 }, () =>
+      post(`/raffle/${eventId}/draw`, { prizeId, requestId: randomUUID() }, operator),
+    ),
+  );
+  assert.equal(results.filter((r) => r.status === 201).length, 1);
+  assert.equal(results.filter((r) => r.status === 409).length, 11);
+  firstDraw = results.find((r) => r.status === 201)!.body.draw;
+  assert.equal(firstDraw.winner, null);
+  assert.equal(firstDraw.poolSize, 500);
+  assert.equal(firstDraw.segments, 60);
+  const entries = await db('raffle_draw_entries').where('draw_id', firstDraw.id);
+  assert.equal(entries.length, 500);
+  assert.deepEqual(
+    firstDraw.wheelNames,
+    entries.sort((a, b) => a.ordinal - b.ordinal).map((entry) => entry.display_name),
+  );
+  const winner = await db('raffle_winners').where('draw_id', firstDraw.id).first();
+  firstWinner = winner.participant_id;
+  assert.ok(entries.some((e) => e.participant_id === firstWinner));
+  assert.equal((await db('prizes').where('id', prizeId).first()).awarded_quantity, 1);
+});
+test('all HTTP and reconnect state withhold winner identity and snapshot before reveal', async () => {
+  const frozen = (
+    await operator.agent.get(`/api/raffle/${eventId}/pool?prizeId=${prizeId}`).expect(200)
+  ).body.items;
+  assert.equal(frozen.length, 500);
+  assert.ok(frozen.some((p: { participantId: string }) => p.participantId === firstWinner));
+  const otherPrize = await db('prizes').whereNot('id', prizeId).first();
+  await operator.agent.get(`/api/raffle/${eventId}/pool?prizeId=${otherPrize.id}`).expect(409);
+  const publicState = await supertest(app.app)
+    .get('/api/public/events/christmas-2026/raffle')
+    .expect(200);
+  assert.equal(publicState.body.draw.winner, null);
+  assert.equal(publicState.body.draw.entries, undefined);
+  assert.equal(publicState.body.draw.selectedParticipantId, undefined);
+  assert.deepEqual(publicState.body.draw.wheelNames, firstDraw.wheelNames);
+  assert.equal(publicState.body.draw.winnerSegment, undefined);
+  assert.ok(!JSON.stringify(publicState.body).includes(firstWinner));
+  const history = await operator.agent.get(`/api/raffle/${eventId}/history`).expect(200);
+  assert.equal(history.body.items[0].winner, null);
+  await admin.agent.get(`/api/raffle/${eventId}/draws/${firstDraw.id}/snapshot`).expect(409);
+  await post(`/raffle/${eventId}/draws/${firstDraw.id}/confirm`).expect(409);
+  const socket = connect(baseUrl, { autoConnect: false, forceNew: true, reconnection: false });
+  sockets.push(socket);
+  await new Promise<void>((resolve) => {
+    socket.once('connect', resolve);
+    socket.connect();
+  });
+  const state = new Promise<{ raffle: { draw: RaffleDraw } }>((resolve) =>
+    socket.once('display:state', resolve),
+  );
+  assert.equal(
+    (
+      await socket
+        .timeout(3000)
+        .emitWithAck('event:subscribe', { code: 'christmas-2026', audience: 'public' })
+    ).ok,
+    true,
+  );
+  assert.equal((await state).raffle.draw.winner, null);
+});
+test('database rejects snapshot mutation, winner replacement, early reveal and historical deletes', async () => {
+  await assert.rejects(
+    db('raffle_draw_entries').where('draw_id', firstDraw.id).update({ display_name: 'Tampered' }),
+    { code: '23514' },
+  );
+  await assert.rejects(db('raffle_draw_entries').where('draw_id', firstDraw.id).delete(), {
+    code: '23514',
+  });
+  await assert.rejects(db('raffle_winners').where('draw_id', firstDraw.id).delete(), {
+    code: '23514',
+  });
+  await assert.rejects(db('raffle_draws').where('id', firstDraw.id).delete(), { code: '23514' });
+  await assert.rejects(
+    db('raffle_draws').where('id', firstDraw.id).update({ reveal_at: new Date() }),
+    { code: '23514' },
+  );
+  await assert.rejects(
+    db('raffle_draws').where('id', firstDraw.id).update({ status: 'revealed' }),
+    { code: '23514' },
+  );
+  const other = await db('participants').whereNot('id', firstWinner).first();
+  await assert.rejects(
+    db('raffle_winners').where('draw_id', firstDraw.id).update({ participant_id: other.id }),
+    { code: '23514' },
+  );
+});
+test('attendance, membership, event and prize mutations cannot change the locked draw pool', async () => {
+  const absent = await db('event_participants as ep')
+      .where('ep.event_id', eventId)
+      .whereNotExists(
+        db('attendance as a')
+          .select('a.id')
+          .whereRaw('a.event_id=ep.event_id AND a.participant_id=ep.participant_id'),
+      )
+      .first(),
+    station = await db('stations').first();
+  await post(
+    `/attendance/${eventId}/check-in`,
+    { participantId: absent.participant_id, stationId: station.id },
+    staff,
+  ).expect(409);
+  await post('/participants', { eventId, firstName: 'Blocked', lastName: 'Guest' }).expect(409);
+  const current = (await admin.agent.get('/api/events')).body.items[0];
+  await put(`/events/${eventId}`, current).expect(409);
+  const prize = (await admin.agent.get(`/api/prizes?eventId=${eventId}`)).body.items.find(
+    (p: { id: string }) => p.id === prizeId,
+  );
+  await put(`/prizes/${prizeId}`, prize).expect(409);
+});
+test('restart preserves winner and future deadline; overdue reconciliation reveals original selection', async () => {
+  const before = await db('raffle_draws').where('id', firstDraw.id).first(),
+    cookie = admin.cookie;
+  await app.close();
+  await delay(Math.max(0, before.reveal_at.getTime() - Date.now()) + 75);
+  await start();
+  await supertest(app.app).get('/api/auth/me').set('Cookie', cookie).expect(200);
+  admin = await login();
+  operator = await login('operator@example.test');
+  staff = await login('staff@example.test');
+  const result = await revealed(firstDraw.id);
+  assert.ok(result.winner);
+  const snapshot = (
+    await admin.agent.get(`/api/raffle/${eventId}/draws/${firstDraw.id}/snapshot`).expect(200)
+  ).body;
+  assert.equal(snapshot.selectedParticipantId, firstWinner);
+  assert.equal(snapshot.draw.wheelNames[snapshot.draw.winner.segment], snapshot.draw.winner.name);
+  assert.equal(
+    (await db('raffle_draws').where('id', firstDraw.id).first()).reveal_at.toISOString(),
+    before.reveal_at.toISOString(),
+  );
+  assert.equal(snapshot.entries.length, 500);
+  assert.equal(result.winner && 'participantId' in result.winner, false);
+});
+test('confirmation is idempotent, previous winners are excluded unless prize permits them', async () => {
+  await confirm(firstDraw.id);
+  await confirm(firstDraw.id);
+  const entries = (await admin.agent.get(`/api/raffle/${eventId}/pool?prizeId=${prizeId}`)).body
+    .items;
+  assert.equal(entries.length, 499);
+  assert.ok(!entries.some((p: { participantId: string }) => p.participantId === firstWinner));
+  const special = await newPrize('Repeat-friendly category', 1, true);
+  const repeat = (await operator.agent.get(`/api/raffle/${eventId}/pool?prizeId=${special}`)).body
+    .items;
+  assert.equal(repeat.length, 500);
+  assert.ok(repeat.some((p: { participantId: string }) => p.participantId === firstWinner));
+  assert.equal(
+    (await db('audit_logs').where({ entity_id: firstDraw.id, action: 'raffle.confirmed' })).length,
+    1,
+  );
+});
+test('claims persist without releasing stock; quantities cannot drop below awarded units', async () => {
+  await post(`/raffle/${eventId}/draws/${firstDraw.id}/claim`).expect(200);
+  await post(`/raffle/${eventId}/draws/${firstDraw.id}/claim`).expect(200);
+  assert.equal(
+    (await db('raffle_winners').where('draw_id', firstDraw.id).first()).status,
+    'claimed',
+  );
+  await post(`/raffle/${eventId}/draws/${firstDraw.id}/redraw`, {
+    prizeId,
+    requestId: randomUUID(),
+    reason: 'Claimed award cannot be replaced',
+  }).expect(409);
+  const second = await draw();
+  await revealed(second.id);
+  await confirm(second.id);
+  const prize = (await admin.agent.get(`/api/prizes?eventId=${eventId}`)).body.items.find(
+    (p: { id: string }) => p.id === prizeId,
+  );
+  assert.equal(prize.remaining, 0);
+  await put(`/prizes/${prizeId}`, { ...prize, quantity: 1 }).expect(409);
+  await post(`/raffle/${eventId}/draw`, { prizeId, requestId: randomUUID() }).expect(409);
+  await assert.rejects(db('prizes').where('id', prizeId).update({ quantity: 1 }), {
+    code: '23514',
+  });
+});
+test('audited redraws preserve the original, release/re-reserve one unit and exclude its recipient', async () => {
+  const current = (await admin.agent.get(`/api/raffle/${eventId}/state`)).body.draw as RaffleDraw;
+  const oldWinner = (await db('raffle_winners').where('draw_id', current.id).first())
+    .participant_id;
+  await post(`/raffle/${eventId}/draws/${current.id}/redraw`, {
+    prizeId,
+    requestId: randomUUID(),
+    reason: '',
+  }).expect(400);
+  const requestId = randomUUID(),
+    result = await post(`/raffle/${eventId}/draws/${current.id}/redraw`, {
+      prizeId,
+      requestId,
+      reason: 'Winner did not respond at the venue',
+    }).expect(201);
+  const replacement = result.body.draw as RaffleDraw;
+  const retry = await post(`/raffle/${eventId}/draws/${current.id}/redraw`, {
+    prizeId,
+    requestId,
+    reason: 'Winner did not respond at the venue',
+  }).expect(201);
+  assert.equal(retry.body.draw.id, replacement.id);
+  assert.equal(replacement.previousDrawId, current.id);
+  const publicView = (
+    await supertest(app.app).get('/api/public/events/christmas-2026/raffle').expect(200)
+  ).body.draw;
+  assert.equal(publicView.previousDrawId, null);
+  assert.equal(publicView.redrawReason, null);
+  assert.equal(
+    (await db('raffle_draws').where('id', current.id).first()).redraw_reason,
+    'Winner did not respond at the venue',
+  );
+  assert.equal(
+    (await db('raffle_draw_entries').where('draw_id', current.id)).length,
+    current.poolSize,
+  );
+  assert.equal(
+    await db('raffle_draw_entries')
+      .where({ draw_id: replacement.id, participant_id: oldWinner })
+      .first(),
+    undefined,
+  );
+  assert.equal((await db('prizes').where('id', prizeId).first()).awarded_quantity, 2);
+  await revealed(replacement.id);
+  await confirm(replacement.id);
+});
+test('empty pools and failed replacements roll back all reservations/history changes', async () => {
+  const current = (await admin.agent.get(`/api/raffle/${eventId}/state`)).body.draw as RaffleDraw;
+  await db('participants').update({ status: 'inactive' });
+  try {
+    const prize = await newPrize('No eligible guests');
+    await post(`/raffle/${eventId}/draw`, { prizeId: prize, requestId: randomUUID() }).expect(409);
+    assert.equal((await db('prizes').where('id', prize).first()).awarded_quantity, 0);
+    await post(`/raffle/${eventId}/draws/${current.id}/redraw`, {
+      prizeId,
+      requestId: randomUUID(),
+      reason: 'No replacements available',
+    }).expect(409);
+    assert.equal((await db('raffle_draws').where('id', current.id).first()).status, 'confirmed');
+    assert.equal(
+      (await db('raffle_winners').where('draw_id', current.id).first()).status,
+      'confirmed',
+    );
+    assert.equal((await db('prizes').where('id', prizeId).first()).awarded_quantity, 2);
+  } finally {
+    await db('participants').update({ status: 'active' });
+  }
+});
+test('automatic confirmation waits for reveal; repeated draw request returns the persisted result', async () => {
+  await eventSettings({ requireConfirmation: false });
+  const prize = await newPrize('Automatic award'),
+    requestId = randomUUID(),
+    first = await draw(prize, requestId),
+    retry = await draw(prize, requestId);
+  assert.equal(first.id, retry.id);
+  assert.equal(first.winner, null);
+  const result = await revealed(first.id);
+  assert.equal(result.status, 'confirmed');
+  assert.equal(result.winner?.status, 'confirmed');
+  assert.equal((await db('raffle_winners').where('draw_id', first.id)).length, 1);
+  await post(`/raffle/${eventId}/draw`, { prizeId, requestId }).expect(409);
+});

@@ -1,0 +1,53 @@
+{
+  "name": "wheel-attendance",
+  "version": "1.0.0",
+  "description": "Wheel of names from attendance",
+  "keywords": [
+    "wheelofnames"
+  ],
+  "homepage": "https://github.com/No-zel/wheel-attendance#readme",
+  "bugs": {
+    "url": "https://github.com/No-zel/wheel-attendance/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/No-zel/wheel-attendance.git"
+  },
+  "license": "ISC",
+  "author": "No-zel",
+  "type": "commonjs",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "dev": "npm run build -w @wheel/shared && concurrently -k -n server,client \"npm run dev -w @wheel/server\" \"npm run dev -w @wheel/client\"",
+    "build": "npm run build -w @wheel/shared && npm run build -w @wheel/server && npm run build -w @wheel/client",
+    "start": "npm run start -w @wheel/server",
+    "typecheck": "npm run build -w @wheel/shared && npm run typecheck --workspaces && tsc -p tsconfig.tools.json",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "check": "npm run lint && npm run typecheck && npm run format:check",
+    "test": "npm run build -w @wheel/shared && npm run test -w @wheel/server",
+    "test:ui": "playwright test",
+    "db:migrate": "npm run db:migrate -w @wheel/server",
+    "db:rollback": "npm run db:rollback -w @wheel/server",
+    "db:seed": "npm run db:seed -w @wheel/server"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.3",
+    "@playwright/test": "^1.65.1",
+    "@types/node": "^24.12.0",
+    "concurrently": "^9.2.1",
+    "eslint": "^9.39.3",
+    "eslint-plugin-react-hooks": "^7.0.1",
+    "prettier": "^3.8.1",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.57.0"
+  }
+}

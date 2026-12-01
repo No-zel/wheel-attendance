@@ -1,0 +1,33 @@
+.public-background {
+  --screen-gold: #d9b97c;
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.public-background-particles {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.public-background .ornament-cluster {
+  width: clamp(130px, 18vw, 360px);
+}
+.public-background .pine-corner {
+  width: clamp(180px, 25vw, 500px);
+}
+.public-page {
+  position: relative;
+  isolation: isolate;
+}
+.public-page > .public-frame {
+  position: relative;
+  z-index: 1;
+}
+@media (max-width: 760px) {
+  .public-background .presentation-ornaments {
+    opacity: 0.18;
+  }
+}

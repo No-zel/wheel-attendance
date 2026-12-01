@@ -1,0 +1,72 @@
+import { createHash } from 'node:crypto';
+import type { Knex } from 'knex';
+import type { RegistrationInput, AttendanceResult } from '@wheel/shared';
+import { HttpError } from '../../middleware/errors.js';
+import { sanitizeImage } from '../../utils/image.js';
+import { audit } from '../../utils/audit.js';
+import { lockEvent, assertNoDraw } from '../events/management.js';
+import { attendanceRepository } from './repository.js';
+
+const digest = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
+export async function registerAttendance(
+  db: Knex,
+  eventId: string,
+  input: RegistrationInput,
+  photo: Buffer | undefined,
+  actor: string | null,
+): Promise<AttendanceResult> {
+  if (!actor && !photo) throw new HttpError(400, 'A photo or selfie is required.');
+  const image = photo ? await sanitizeImage(photo) : null,
+    key = digest(
+      JSON.stringify([
+        input.name.toLocaleLowerCase('en'),
+        input.department.toLocaleLowerCase('en'),
+      ]),
+    ),
+    fingerprint = digest(JSON.stringify([key, photo ? digest(photo) : null, actor]));
+  return db.transaction(async (tx) => {
+    const event = await lockEvent(tx, eventId),
+      repository = attendanceRepository(tx),
+      existing = await repository.byRequest(eventId, input.requestId);
+    if (existing) {
+      if (existing.registration_fingerprint !== fingerprint)
+        throw new HttpError(
+          409,
+          'This registration request belongs to different details. Submit a new registration.',
+        );
+      if (existing.status !== 'present')
+        throw new HttpError(409, 'This attendance was corrected. Please see the event team.');
+      return { alreadyCheckedIn: true, checkedInAt: existing.checked_in_at.toISOString() };
+    }
+    if (event.status !== 'active' || !event.registration_open)
+      throw new HttpError(409, 'Registration is closed.');
+    if (!actor && !event.self_service_enabled)
+      throw new HttpError(409, 'Self-registration is disabled. Please see the event team.');
+    await assertNoDraw(tx, eventId);
+    const matches = await repository.duplicate(eventId, input);
+    if (
+      matches.length > 1 ||
+      matches.some((person) => person.attendanceId || person.status !== 'active')
+    )
+      throw new HttpError(
+        409,
+        'A registration with this name and department already exists. Please ask the event team to review it.',
+      );
+    const participantId = matches[0]?.id ?? (await repository.createIdentity(eventId, input)),
+      record = await repository.insert(
+        eventId,
+        participantId,
+        input,
+        key,
+        fingerprint,
+        image,
+        actor,
+      );
+    await audit(tx, actor, eventId, 'attendance.checked-in', 'participant', participantId, {
+      attendanceId: record.id,
+      method: actor ? 'staff_assisted' : 'self_service',
+      registration: true,
+    });
+    return { alreadyCheckedIn: false, checkedInAt: record.checked_in_at.toISOString() };
+  });
+}

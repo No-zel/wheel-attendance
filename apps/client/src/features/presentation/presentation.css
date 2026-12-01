@@ -1,0 +1,600 @@
+.presentation-screen {
+  --screen-gold: #d9b97c;
+  --screen-ivory: #fff1d9;
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  height: 100svh;
+  min-height: 540px;
+  padding: 24px;
+  overflow: hidden;
+  color: var(--screen-ivory);
+  background: var(--primary);
+}
+.presentation-screen::before,
+.presentation-screen::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  border: 1px solid #d9b97c60;
+  inset: 16px;
+  z-index: 2;
+}
+.presentation-screen::after {
+  inset: 24px;
+  border-color: #d9b97c25;
+}
+.projector-frame {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  max-width: 3000px;
+  margin: auto;
+  padding: clamp(18px, 2vw, 44px);
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: clamp(14px, 1.5vw, 30px);
+}
+.projector-header {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 23px;
+  text-align: center;
+  max-width: 86%;
+  margin-inline: auto;
+}
+.projector-event-logo {
+  width: clamp(40px, 5vw, 85px);
+  height: clamp(40px, 5vw, 85px);
+  object-fit: contain;
+}
+.projector-header h1 {
+  font-family: 'Playfair Display', serif;
+  font-weight: 400;
+  font-size: clamp(26px, 2.8vw, 68px);
+  line-height: 1.13;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.projector-stage {
+  position: relative;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(30px, 5vw, 150px);
+  width: 100%;
+  max-width: 2400px;
+  min-height: 0;
+  margin: auto;
+  height: 100%;
+}
+.projector-stage::after {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  inset: 40% 0 0;
+  pointer-events: none;
+  backdrop-filter: blur(9px);
+  mask-image: linear-gradient(to bottom, transparent, #000 85%);
+  background: linear-gradient(
+    to bottom,
+    transparent,
+    color-mix(in srgb, var(--primary) 35%, transparent)
+  );
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 0.45s ease,
+    visibility 0s linear 0.45s;
+}
+.projector-stage[data-phase='spinning']::after {
+  opacity: 1;
+  visibility: visible;
+  transition-delay: 0s;
+}
+.projector-wheel {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+}
+.projector-wheel-camera {
+  width: min(100%, 54svh, 900px);
+  margin: 12px 0 6px;
+  flex-shrink: 0;
+  min-height: 0;
+  transform-origin: 50% 0;
+  transform: translate(0, 0) scale(1);
+  transition: transform 1.4s cubic-bezier(0.22, 0.75, 0.18, 1);
+}
+.projector-wheel .wheel-canvas-wrap {
+  width: 100%;
+  margin: 0;
+}
+.projector-story,
+.projector-pool-count {
+  opacity: 1;
+  visibility: visible;
+  transition:
+    opacity 0.45s ease 0.65s,
+    visibility 0s linear 0.65s;
+}
+.projector-stage[data-phase='spinning'] .projector-wheel-camera {
+  transform: translate(var(--wheel-focus-x, 0px), var(--wheel-focus-y, 0px))
+    scale(var(--wheel-focus-scale, 1));
+}
+.projector-stage[data-phase='spinning'] .projector-story,
+.projector-stage[data-phase='spinning'] .projector-pool-count {
+  opacity: 0;
+  visibility: hidden;
+  transition: none;
+}
+.projector-wheel .wheel-accessible-note {
+  display: none;
+}
+.projector-wheel .wheel-canvas-wrap canvas {
+  max-height: 100%;
+}
+.projector-pool-count {
+  color: #e6cfab;
+  font-size: clamp(11px, 0.95vw, 21px);
+  letter-spacing: 0.02em;
+}
+.projector-pool-count strong {
+  color: var(--screen-ivory);
+  font-weight: 600;
+  margin-right: 5px;
+  font-variant-numeric: tabular-nums;
+}
+.projector-story {
+  min-width: 0;
+  min-height: 0;
+  padding-right: clamp(0px, 1vw, 30px);
+}
+.projector-prize {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+.projector-prize > img {
+  width: clamp(58px, 6vw, 140px);
+  height: clamp(58px, 6vw, 140px);
+  object-fit: contain;
+  flex-shrink: 0;
+}
+.projector-prize-icon {
+  display: grid;
+  place-items: center;
+  width: clamp(52px, 5vw, 110px);
+  height: clamp(52px, 5vw, 110px);
+  border: 1px solid #d9b97c4d;
+  border-radius: 50%;
+  color: var(--screen-gold);
+  flex-shrink: 0;
+}
+.projector-prize-icon svg {
+  width: 45%;
+  height: 45%;
+}
+.projector-prize p {
+  font-size: clamp(9px, 0.78vw, 17px);
+  letter-spacing: 0.19em;
+  color: var(--screen-gold);
+  text-transform: uppercase;
+  margin-bottom: 7px;
+}
+.projector-prize h2 {
+  font-family: 'Playfair Display', serif;
+  font-size: clamp(24px, 2.4vw, 58px);
+  font-weight: 400;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.projector-rule {
+  display: flex;
+  gap: 13px;
+  align-items: center;
+  color: var(--screen-gold);
+  margin: clamp(18px, 2.3vw, 50px) 0;
+  opacity: 0.7;
+}
+.projector-rule span {
+  height: 1px;
+  background: #d9b97c55;
+  flex: 1;
+}
+.projector-rule span:last-child {
+  flex: 0.2;
+}
+.projector-kicker {
+  color: var(--screen-gold);
+  font-size: clamp(9px, 0.82vw, 18px);
+  letter-spacing: 0.2em;
+  line-height: 1.6;
+  display: block;
+}
+.projector-waiting h3,
+.projector-anticipation h3 {
+  font-family: 'Playfair Display', serif;
+  font-size: clamp(29px, 3.5vw, 84px);
+  font-weight: 400;
+  line-height: 1.18;
+  letter-spacing: -0.025em;
+  margin: 14px 0 20px;
+  text-wrap: balance;
+}
+.projector-waiting > p,
+.projector-anticipation > p {
+  color: #e0c4ae;
+  font-size: clamp(12px, 1.05vw, 24px);
+  line-height: 1.9;
+}
+.projector-winner {
+  animation: winner-arrival 0.65s ease-out both;
+}
+.projector-winner h3 {
+  font-family: 'Playfair Display', serif;
+  font-size: clamp(33px, 4.3vw, 110px);
+  font-weight: 400;
+  line-height: 1.1;
+  letter-spacing: -0.025em;
+  margin: 16px 0 14px;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.projector-winner[data-name-size='long'] h3 {
+  font-size: clamp(25px, 3vw, 72px);
+}
+.projector-winner[data-name-size='extended'] h3 {
+  font-size: clamp(18px, 1.8vw, 44px);
+  line-height: 1.22;
+}
+.projector-department {
+  color: #e6cfb5;
+  font-size: clamp(13px, 1.3vw, 30px);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.projector-result-seal {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  border-top: 1px solid #d9b97c40;
+  padding-top: 15px;
+  margin-top: 23px;
+  color: #e1c38b;
+  font-size: clamp(11px, 0.9vw, 21px);
+}
+.projector-result-seal.claimed {
+  color: #d7ddb9;
+}
+.anticipation-dots {
+  display: flex;
+  gap: 7px;
+  margin: 20px 0;
+}
+.anticipation-dots i {
+  width: 5px;
+  height: 5px;
+  background: #d9b97c;
+  border-radius: 50%;
+  animation: anticipation-breathe 1.5s ease-in-out infinite;
+}
+.anticipation-dots i:nth-child(2) {
+  animation-delay: 0.2s;
+}
+.anticipation-dots i:nth-child(3) {
+  animation-delay: 0.4s;
+}
+.projector-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 15px;
+  border-top: 1px solid #d9b97c35;
+  padding-top: 17px;
+  color: #d7bd9d;
+  font-size: clamp(9px, 0.7vw, 15px);
+  line-height: 1.6;
+}
+.projector-screen-audio {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.projector-key-help {
+  color: #c9aa88;
+  white-space: nowrap;
+}
+.projector-key-help b {
+  font-weight: 400;
+  margin: 0 6px;
+  color: #a7825c;
+}
+.presentation-effects {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 3;
+  pointer-events: none;
+}
+.projector-recovery,
+.projector-device-notice {
+  position: absolute;
+  z-index: 4;
+  bottom: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100% - 40px);
+  padding: 7px 15px;
+  border: 1px solid #d9b97c70;
+  background: var(--primary);
+  color: #ffe7bb;
+  font-size: 11px;
+  text-align: center;
+  border-radius: 4px;
+}
+.projector-device-notice {
+  bottom: 42px;
+}
+.projector-connecting {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 20px;
+  height: 100%;
+  min-height: 0;
+  text-align: center;
+  grid-row: 1 / -1;
+}
+.projector-connecting > svg {
+  color: var(--screen-gold);
+}
+.projector-connecting h1,
+.projector-connecting h2 {
+  font-family: 'Playfair Display', serif;
+  font-size: clamp(28px, 3vw, 70px);
+  font-weight: 400;
+}
+.projector-connecting p {
+  color: #e3c8aa;
+  font-size: clamp(12px, 1vw, 22px);
+  line-height: 1.8;
+}
+.screen-setup input[type='range'] {
+  padding: 0;
+  min-height: 24px;
+  accent-color: var(--action);
+}
+.presentation-screen .workspace-modal {
+  color: var(--foreground);
+}
+.presentation-screen[data-motion='reduced'] .projector-winner,
+.presentation-screen[data-motion='reduced'] .anticipation-dots i {
+  animation: none;
+}
+.presentation-screen[data-motion='reduced'] .projector-wheel-camera,
+.presentation-screen[data-motion='reduced'] .projector-story,
+.presentation-screen[data-motion='reduced'] .projector-pool-count {
+  transition: none;
+}
+.presentation-screen[data-motion='reduced'] .projector-stage::after {
+  transition: none;
+}
+@keyframes winner-arrival {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes anticipation-breathe {
+  0%,
+  80%,
+  100% {
+    opacity: 0.25;
+  }
+  40% {
+    opacity: 1;
+  }
+}
+@media (max-height: 760px) and (min-width: 761px) {
+  .presentation-screen {
+    padding: 18px;
+    min-height: 480px;
+  }
+  .projector-frame {
+    padding: 16px 22px;
+    gap: 12px;
+  }
+  .projector-header h1 {
+    font-size: clamp(24px, 2.6vw, 43px);
+  }
+  .projector-wheel-camera {
+    width: min(100%, 51svh);
+    margin-top: 8px;
+  }
+  .projector-rule {
+    margin: 16px 0;
+  }
+  .projector-waiting h3,
+  .projector-anticipation h3 {
+    font-size: clamp(26px, 3vw, 47px);
+    margin: 10px 0 14px;
+  }
+  .projector-winner h3 {
+    font-size: clamp(30px, 4vw, 60px);
+    margin: 12px 0;
+  }
+  .projector-prize h2 {
+    font-size: clamp(22px, 2.3vw, 38px);
+  }
+  .projector-prize-icon {
+    width: 46px;
+    height: 46px;
+  }
+  .projector-result-seal {
+    padding-top: 10px;
+    margin-top: 15px;
+  }
+  .projector-footer {
+    padding-top: 10px;
+    font-size: 9px;
+  }
+  .projector-waiting > p,
+  .projector-anticipation > p {
+    font-size: 12px;
+  }
+}
+@media (max-width: 1020px) {
+  .projector-stage {
+    gap: 24px;
+  }
+  .projector-header {
+    max-width: 94%;
+  }
+  .projector-key-help {
+    display: none;
+  }
+  .ornament-cluster {
+    opacity: 0.65;
+  }
+}
+@media (max-width: 760px) {
+  .presentation-screen {
+    height: auto;
+    min-height: 100svh;
+    padding: 21px;
+    overflow: visible;
+  }
+  .projector-frame {
+    height: auto;
+    min-height: calc(100svh - 42px);
+    padding: 26px 10px;
+    gap: 30px;
+  }
+  .projector-header {
+    max-width: 100%;
+    gap: 12px;
+  }
+  .projector-header h1 {
+    font-size: 29px;
+  }
+  .projector-stage {
+    height: auto;
+    grid-template-columns: 1fr;
+    gap: 34px;
+  }
+  .projector-stage[data-phase='spinning'] {
+    height: min(65vw, 42svh);
+    grid-template-rows: minmax(0, 1fr);
+    gap: 0;
+  }
+  .projector-stage[data-phase='spinning'] .projector-wheel,
+  .projector-stage[data-phase='spinning'] .projector-story {
+    grid-area: 1 / 1;
+  }
+  .projector-wheel-camera {
+    width: min(100%, 400px);
+  }
+  .projector-story {
+    padding: 0 8px;
+    text-align: center;
+  }
+  .projector-prize {
+    justify-content: center;
+    text-align: left;
+    gap: 15px;
+  }
+  .projector-prize h2 {
+    font-size: 26px;
+  }
+  .projector-prize p {
+    font-size: 9px;
+  }
+  .projector-prize-icon {
+    width: 48px;
+    height: 48px;
+  }
+  .projector-rule {
+    margin: 22px 0;
+  }
+  .projector-rule span:last-child {
+    flex: 1;
+  }
+  .projector-waiting h3,
+  .projector-anticipation h3 {
+    font-size: 34px;
+  }
+  .projector-winner h3 {
+    font-size: 40px;
+  }
+  .projector-winner[data-name-size='extended'] h3 {
+    font-size: 22px;
+  }
+  .projector-kicker {
+    font-size: 9px;
+  }
+  .projector-department {
+    font-size: 15px;
+  }
+  .anticipation-dots {
+    justify-content: center;
+  }
+  .projector-footer {
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 10px;
+    font-size: 8px;
+    text-align: center;
+    padding-top: 15px;
+  }
+  .projector-screen-audio {
+    font-size: 8px;
+  }
+  .projector-key-help {
+    display: block;
+    width: 100%;
+    font-size: 8px;
+  }
+  .projector-recovery {
+    position: fixed;
+    bottom: 6px;
+    font-size: 10px;
+    width: max-content;
+  }
+  .presentation-screen::before {
+    inset: 11px;
+  }
+  .presentation-screen::after {
+    inset: 17px;
+  }
+  .ornament-cluster {
+    width: 110px;
+    opacity: 0.55;
+  }
+  .pine-corner {
+    opacity: 0.3;
+  }
+  .presentation-ornaments {
+    opacity: 0.2;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .presentation-screen * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

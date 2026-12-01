@@ -1,0 +1,238 @@
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomBytes, randomUUID } from 'node:crypto';
+import supertest from 'supertest';
+import sharp from 'sharp';
+import { createDb, migrationConfig } from '../src/database/db.js';
+import { readEnv } from '../src/config/env.js';
+import { createApplication } from '../src/app.js';
+import { seedDevelopment } from '../src/database/seeds/development.js';
+
+const url = process.env.TEST_DATABASE_URL;
+if (!url || !new URL(url).pathname.endsWith('_test') || url === process.env.DATABASE_URL)
+  throw new Error('A dedicated TEST_DATABASE_URL ending _test is required.');
+const schema = `wheel_registration_${randomUUID().replaceAll('-', '')}`,
+  owner = createDb(url),
+  scoped = new URL(url),
+  password = randomBytes(24).toString('hex');
+scoped.searchParams.set('options', `-csearch_path=${schema}`);
+const db = createDb(scoped.toString());
+type Actor = { agent: ReturnType<typeof supertest.agent>; csrf: string };
+let app: ReturnType<typeof createApplication>,
+  admin: Actor,
+  staff: Actor,
+  guest: Actor,
+  eventId: string,
+  photo: Buffer;
+async function actor(email?: string): Promise<Actor> {
+  const agent = supertest.agent(app.app),
+    csrf = (await agent.get('/api/auth/csrf')).body.csrfToken;
+  if (!email) return { agent, csrf };
+  const result = await agent
+    .post('/api/auth/login')
+    .set('X-CSRF-Token', csrf)
+    .send({ email, password })
+    .expect(200);
+  return { agent, csrf: result.body.csrfToken };
+}
+function register(
+  who: Actor,
+  name: string,
+  requestId = randomUUID(),
+  image: Buffer | null = photo,
+  adminRoute = false,
+  department = 'Registration QA',
+) {
+  const request = who.agent
+    .post(
+      adminRoute
+        ? `/api/attendance/${eventId}/register`
+        : '/api/public/attendance/christmas-2026/register',
+    )
+    .set('X-CSRF-Token', who.csrf)
+    .field('requestId', requestId)
+    .field('name', name)
+    .field('department', department);
+  return image
+    ? request.attach('photo', image, { filename: 'selfie.jpg', contentType: 'image/jpeg' })
+    : request;
+}
+before(async () => {
+  await owner.raw(`CREATE SCHEMA ${schema}`);
+  await db.migrate.latest(migrationConfig);
+  await seedDevelopment(
+    db,
+    {
+      NODE_ENV: 'test',
+      SEED_ADMIN_EMAIL: 'admin@example.test',
+      SEED_ADMIN_PASSWORD: password,
+      SEED_STAFF_EMAIL: 'staff@example.test',
+      SEED_STAFF_PASSWORD: password,
+    },
+    10,
+  );
+  eventId = (await db('events').first()).id;
+  await db('events')
+    .where('id', eventId)
+    .update({ registration_open: true, self_service_enabled: true });
+  photo = await sharp({ create: { width: 800, height: 600, channels: 3, background: '#dfc29b' } })
+    .jpeg()
+    .withMetadata()
+    .toBuffer();
+  app = createApplication(
+    readEnv({
+      ...process.env,
+      NODE_ENV: 'test',
+      DATABASE_URL: scoped.toString(),
+      SESSION_SECRET: randomBytes(48).toString('hex'),
+    }),
+    db,
+  );
+  admin = await actor('admin@example.test');
+  staff = await actor('staff@example.test');
+  guest = await actor();
+});
+after(async () => {
+  if (app) await app.close();
+  await db.destroy();
+  await owner.raw(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
+  await owner.destroy();
+});
+
+test('self-registration validates required photo, image content, size, fields and CSRF without partial writes', async () => {
+  const beforeCount = Number((await db('participants').count('* as count').first())!.count);
+  await register(guest, 'Missing photo', randomUUID(), null).expect(400);
+  await register(guest, 'Invalid photo', randomUUID(), Buffer.from('<svg>bad</svg>')).expect(400);
+  await register(guest, 'Oversized photo', randomUUID(), Buffer.alloc(2 * 1024 * 1024 + 1)).expect(
+    400,
+  );
+  await register(guest, '').expect(400);
+  await guest.agent
+    .post('/api/public/attendance/christmas-2026/register')
+    .field('name', 'No CSRF')
+    .expect(403);
+  assert.equal(Number((await db('participants').count('* as count').first())!.count), beforeCount);
+});
+test('self-registration creates attendance and a sanitized private event photo atomically; retries are idempotent', async () => {
+  const requestId = randomUUID(),
+    first = await register(guest, 'María Isabel De la Cruz', requestId).expect(201),
+    retry = await register(guest, 'María Isabel De la Cruz', requestId).expect(200);
+  assert.equal(first.body.alreadyCheckedIn, false);
+  assert.equal(retry.body.alreadyCheckedIn, true);
+  assert.equal(first.body.checkedInAt, retry.body.checkedInAt);
+  assert.deepEqual(Object.keys(first.body).sort(), ['alreadyCheckedIn', 'checkedInAt']);
+  const record = await db('attendance').where('registration_request_id', requestId).first(),
+    metadata = await sharp(record.photo_data).metadata();
+  assert.equal(record.status, 'present');
+  assert.equal(record.method, 'self_service');
+  assert.equal(metadata.format, 'png');
+  assert.ok(metadata.width! <= 512);
+  assert.equal(metadata.exif, undefined);
+  assert.equal(
+    (
+      await db('audit_logs').where({
+        entity_id: record.participant_id,
+        action: 'attendance.checked-in',
+      })
+    ).length,
+    1,
+  );
+  await register(guest, 'Different person', requestId).expect(409);
+  const pool = (
+    await admin.agent.get(`/api/raffle/${eventId}/pool?prizeId=${(await db('prizes').first()).id}`)
+  ).body.items;
+  assert.ok(pool.some((entry: { name: string }) => entry.name === 'María Isabel De la Cruz'));
+});
+test('concurrent registrations serialize and prevent normalized-name duplicates', async () => {
+  const requestId = randomUUID(),
+    results = await Promise.all(
+      Array.from({ length: 4 }, () => register(guest, 'Concurrent Guest', requestId)),
+    );
+  assert.equal(results.filter((response) => response.status === 201).length, 1);
+  assert.equal(results.filter((response) => response.status === 200).length, 3);
+  await register(
+    guest,
+    ' concurrent   guest ',
+    randomUUID(),
+    photo,
+    false,
+    'registration qa',
+  ).expect(409);
+  assert.equal((await db('attendance').where('registration_request_id', requestId)).length, 1);
+});
+test('admin registration records attendance directly; registration staff cannot create guests', async () => {
+  await register(guest, 'Not authorized', randomUUID(), null, true).expect(401);
+  await register(staff, 'Not admin', randomUUID(), null, true).expect(403);
+  const requestId = randomUUID();
+  await register(admin, 'Admin Assisted Guest', requestId, null, true).expect(201);
+  const record = await db('attendance').where('registration_request_id', requestId).first();
+  assert.equal(record.method, 'staff_assisted');
+  assert.ok(record.recorded_by);
+  assert.equal(record.photo_data, null);
+});
+test('photos and attendance directory are private; public and projector payloads omit photos', async () => {
+  const record = await db('attendance').whereNotNull('photo_data').first(),
+    path = `/api/attendance/${eventId}/${record.participant_id}/photo`;
+  await guest.agent.get(path).expect(401);
+  await staff.agent
+    .get(path)
+    .expect('Content-Type', /image\/png/)
+    .expect(200);
+  await admin.agent.get(path).expect(200);
+  await guest.agent.get(`/api/attendance/${eventId}/entries`).expect(401);
+  const listing = await admin.agent
+    .get(`/api/attendance/${eventId}/entries?search=María`)
+    .expect(200);
+  assert.equal(listing.body.total, 1);
+  assert.equal(listing.body.items[0].photoUrl, path);
+  assert.equal(listing.body.items[0].photo_data, undefined);
+  const state = await guest.agent.get('/api/public/events/christmas-2026/raffle').expect(200);
+  assert.ok(!JSON.stringify(state.body).includes('photo'));
+  assert.ok(!JSON.stringify(state.body).includes('registration_request_id'));
+});
+test('an existing assigned guest can register directly without duplicating the global profile', async () => {
+  const person = await db('participants as p')
+    .join('event_participants as ep', 'ep.participant_id', 'p.id')
+    .join('departments as d', 'd.id', 'p.department_id')
+    .where('ep.event_id', eventId)
+    .whereNotExists(
+      db('attendance as a')
+        .select('id')
+        .whereRaw('a.event_id=ep.event_id AND a.participant_id=p.id'),
+    )
+    .select('p.id', 'p.first_name', 'p.last_name', 'd.name as department')
+    .first();
+  const count = Number((await db('participants').count('* as count').first())!.count);
+  await register(
+    guest,
+    `${person.first_name} ${person.last_name}`,
+    randomUUID(),
+    photo,
+    false,
+    person.department,
+  ).expect(201);
+  assert.equal(Number((await db('participants').count('* as count').first())!.count), count);
+  assert.equal(
+    (await db('attendance').where({ event_id: eventId, participant_id: person.id })).length,
+    1,
+  );
+});
+test('closure, disabled self-registration and live draws reject registration without changing the pool', async () => {
+  await db('events').where('id', eventId).update({ registration_open: false });
+  await register(guest, 'Closed Guest').expect(409);
+  await register(admin, 'Closed Admin', randomUUID(), null, true).expect(409);
+  await db('events')
+    .where('id', eventId)
+    .update({ registration_open: true, self_service_enabled: false });
+  await register(guest, 'Disabled Guest').expect(409);
+  await db('events').where('id', eventId).update({ self_service_enabled: true });
+  const prizeId = (await db('prizes').first()).id;
+  await admin.agent
+    .post(`/api/raffle/${eventId}/draw`)
+    .set('X-CSRF-Token', admin.csrf)
+    .send({ prizeId, requestId: randomUUID() })
+    .expect(201);
+  const count = Number((await db('attendance').count('* as count').first())!.count);
+  await register(guest, 'During Draw').expect(409);
+  assert.equal(Number((await db('attendance').count('* as count').first())!.count), count);
+});
