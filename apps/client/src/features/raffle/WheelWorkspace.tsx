@@ -14,12 +14,13 @@ import { Loading, ErrorState, Empty } from '../../components/Feedback';
 import { WheelCanvas } from './WheelCanvas';
 import { WinnerActions } from './WinnerActions';
 import { useRaffleState } from './useRaffleState';
+import { useWheelResult } from './useWheelResult';
 export function WheelWorkspace() {
   const events = useEvents(),
     auth = useAuth(),
     refresh = useWorkspaceRefresh();
   const [eventId, setEventId] = useState(''),
-    [prizeId, setPrizeId] = useState(''),
+    [selecting, setSelecting] = useState(false),
     [pending, setPending] = useState(false),
     [retrying, setRetrying] = useState(false),
     [error, setError] = useState('');
@@ -42,7 +43,7 @@ export function WheelWorkspace() {
         p.id ===
         (state.data?.draw && ['spinning', 'revealed'].includes(state.data.draw.status)
           ? state.data.draw.prizeId
-          : prizeId),
+          : state.data?.selectedPrizeId),
     ) ??
     prizes.data?.items.find((p) => p.status === 'active' && p.remaining > 0) ??
     prizes.data?.items[0];
@@ -52,9 +53,29 @@ export function WheelWorkspace() {
     queryFn: () => api<{ items: PoolEntry[] }>(`/raffle/${event!.id}/pool?prizeId=${prize!.id}`),
   });
   const draw = state.data?.draw ?? null,
-    busy = draw?.status === 'spinning' || draw?.status === 'revealed',
+    wheel = useWheelResult(draw),
+    busy =
+      draw?.status === 'spinning' ||
+      draw?.status === 'revealed' ||
+      (!!draw?.winner && !wheel.ready),
     operator = auth.user?.role === 'raffle_operator';
   const poolNames = useMemo(() => pool.data?.items.map((entry) => entry.name), [pool.data?.items]);
+  async function selectPrize(prizeId: string) {
+    if (!event || selecting || pending || retrying || busy) return;
+    setSelecting(true);
+    setError('');
+    try {
+      await api<RaffleState>(`/raffle/${event.id}/selection`, {
+        method: 'POST',
+        body: JSON.stringify({ prizeId }),
+      });
+      await refresh();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSelecting(false);
+    }
+  }
   async function spin() {
     if (!event || !prize || pending) return;
     setPending(true);
@@ -121,10 +142,9 @@ export function WheelWorkspace() {
           Event
           <select
             value={event.id}
-            disabled={pending || retrying}
+            disabled={pending || retrying || selecting}
             onChange={(e) => {
               setEventId(e.target.value);
-              setPrizeId('');
               setError('');
             }}
           >
@@ -158,7 +178,7 @@ export function WheelWorkspace() {
         <section className="panel wheel-stage" ref={stage} data-theme={event.theme}>
           <div className="wheel-stage-top">
             <span>
-              {draw?.status === 'spinning'
+              {draw && !wheel.ready
                 ? 'SPINNING'
                 : draw?.winner?.status === 'claimed'
                   ? 'PRIZE CLAIMED'
@@ -186,10 +206,10 @@ export function WheelWorkspace() {
             </Button>
           </div>
           <h2>
-            {(draw?.imageUrl ?? prize?.imageUrl) && (
+            {(draw ? draw.imageUrl : prize?.imageUrl) && (
               <img
                 className="draw-prize-thumb"
-                src={draw?.imageUrl ?? prize!.imageUrl!}
+                src={(draw ? draw.imageUrl : prize?.imageUrl)!}
                 alt="Current prize"
               />
             )}
@@ -197,11 +217,12 @@ export function WheelWorkspace() {
           </h2>
           <WheelCanvas
             draw={draw}
+            onSettled={wheel.onSettled}
             serverOffset={state.data?.serverOffset}
             poolSize={pool.data?.items.length ?? 0}
             names={poolNames}
           />
-          {draw?.winner && (
+          {draw?.winner && wheel.ready && (
             <div className="winner-announcement" role="status">
               <span className="section-kicker">
                 {draw.status === 'redrawn' ? 'PREVIOUS RECIPIENT' : 'THE RECORDED WINNER'}
@@ -212,7 +233,7 @@ export function WheelWorkspace() {
               </p>
             </div>
           )}
-          {draw?.status === 'spinning' && (
+          {draw && !wheel.ready && (
             <p className="wheel-server-wait" role="status">
               The winner is saved. Waiting for the server’s reveal.
             </p>
@@ -231,23 +252,33 @@ export function WheelWorkspace() {
                 Prize to draw
                 <select
                   value={prize?.id ?? ''}
-                  disabled={busy || pending || retrying}
+                  disabled={
+                    busy || pending || retrying || selecting || state.isPending || !!state.error
+                  }
                   onChange={(e) => {
-                    setPrizeId(e.target.value);
-                    setError('');
+                    void selectPrize(e.target.value);
                   }}
                 >
                   <option value="" disabled>
                     Select a prize
                   </option>
                   {prizes.data?.items.map((p) => (
-                    <option key={p.id} value={p.id}>
+                    <option
+                      key={p.id}
+                      value={p.id}
+                      disabled={p.status !== 'active' || !p.remaining}
+                    >
                       {p.drawOrder}. {p.name} · {p.remaining} left
                       {p.status === 'inactive' ? ' · inactive' : ''}
                     </option>
                   ))}
                 </select>
               </label>
+              {selecting && (
+                <p className="muted" role="status">
+                  Updating the current prize…
+                </p>
+              )}
               <div className="raffle-pool-number">
                 <strong>{pool.data?.items.length ?? '…'}</strong>
                 <span>eligible participants</span>
@@ -282,6 +313,7 @@ export function WheelWorkspace() {
                 className="spin-button"
                 disabled={
                   pending ||
+                  selecting ||
                   busy ||
                   event.status !== 'active' ||
                   !prize ||
@@ -308,7 +340,9 @@ export function WheelWorkspace() {
                   {error}
                 </p>
               )}
-              {draw && <WinnerActions draw={draw} readOnly={event.status !== 'active'} />}
+              {draw && wheel.ready && (
+                <WinnerActions draw={draw} readOnly={event.status !== 'active'} />
+              )}
             </div>
           </section>
           <section className="panel raffle-fairness">

@@ -1,12 +1,25 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { attendanceJoinedSchema, type AttendanceJoined } from '@wheel/shared';
 import { io } from 'socket.io-client';
 import { useQueryClient } from '@tanstack/react-query';
-export function useEventConnection(code?: string, audience: 'staff' | 'public' = 'staff') {
+export function useEventConnection(
+  code?: string,
+  audience: 'staff' | 'public' = 'staff',
+  onAttendanceJoined?: (notice: AttendanceJoined) => void,
+) {
   const [connected, setConnected] = useState(false);
+  const joinedCallback = useRef(onAttendanceJoined);
+  useEffect(() => {
+    joinedCallback.current = onAttendanceJoined;
+  }, [onAttendanceJoined]);
   const queryClient = useQueryClient();
   useEffect(() => {
     if (!code) return;
     const socket = io({ autoConnect: false });
+    socket.on('attendance:joined', (input: unknown) => {
+      const parsed = attendanceJoinedSchema.safeParse(input);
+      if (parsed.success) joinedCallback.current?.(parsed.data);
+    });
     socket.on('connect', () => {
       socket.emit('event:subscribe', { code, audience }, (ack: { ok?: boolean }) => {
         setConnected(!!ack.ok);
@@ -30,6 +43,7 @@ export function useEventConnection(code?: string, audience: 'staff' | 'public' =
       'event:updated',
       'station:updated',
       'raffle:pool-updated',
+      'raffle:selection-updated',
       'raffle:confirmed',
       'raffle:started',
       'raffle:revealed',

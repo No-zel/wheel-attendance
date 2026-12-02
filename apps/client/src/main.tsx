@@ -19,6 +19,8 @@ import { Events } from './features/events/EventsWorkspace';
 import { AttendanceWorkspace } from './features/attendance/AttendanceWorkspace';
 import { Prizes } from './features/prizes/PrizesWorkspace';
 import { WheelWorkspace } from './features/raffle/WheelWorkspace';
+import { NamePickerWorkspace } from './features/name-picker/NamePickerWorkspace';
+import { BingoWorkspace, BingoProjector } from './features/bingo/Bingo';
 import { WinnersWorkspace } from './features/raffle/WinnersWorkspace';
 import { Settings } from './pages/Settings';
 import { Planned } from './pages/Planned';
@@ -82,6 +84,8 @@ function App() {
           <Route path="attendance" element={<AttendanceWorkspace />} />
           <Route path="prizes" element={<Prizes />} />
           <Route path="wheel" element={<WheelWorkspace />} />
+          <Route path="name-picker" element={<NamePickerWorkspace />} />
+          <Route path="bingo" element={<BingoWorkspace />} />
           <Route path="winners" element={<WinnersWorkspace />} />
           <Route path="reports" element={<Planned feature="reports" />} />
           <Route path="settings" element={<Settings />} />
@@ -101,6 +105,8 @@ function App() {
       </Route>
       <Route path="/attendance/:eventCode" element={<PublicEvent />} />
       <Route path="/display/:eventCode" element={<PresentationPage />} />
+      <Route path="/display/name-picker/:eventCode" element={<PresentationPage namePicker />} />
+      <Route path="/display/bingo/:eventCode" element={<BingoProjector />} />
       <Route
         path="*"
         element={

@@ -3,6 +3,10 @@ import * as foundation from './migrations/001_foundation.js';
 import * as management from './migrations/002_management.js';
 import * as raffle from './migrations/003_raffle.js';
 import * as registration from './migrations/004_direct_registration.js';
+import * as preview from './migrations/005_prize_preview.js';
+import * as namePicker from './migrations/006_name_picker.js';
+import * as bingo from './migrations/007_bingo.js';
+import * as bingoPrizes from './migrations/008_bingo_prizes.js';
 export function createDb(url: string): Knex {
   return knex({
     client: 'pg',
@@ -19,6 +23,10 @@ export const migrationConfig = {
       '002_management',
       '003_raffle',
       '004_direct_registration',
+      '005_prize_preview',
+      '006_name_picker',
+      '007_bingo',
+      '008_bingo_prizes',
     ],
     getMigrationName: (name: string) => name,
     getMigration: async (name: string) =>
@@ -28,6 +36,14 @@ export const migrationConfig = {
           ? management
           : name === '003_raffle'
             ? raffle
-            : registration,
+            : name === '004_direct_registration'
+              ? registration
+              : name === '005_prize_preview'
+                ? preview
+                : name === '006_name_picker'
+                  ? namePicker
+                  : name === '007_bingo'
+                    ? bingo
+                    : bingoPrizes,
   },
 };

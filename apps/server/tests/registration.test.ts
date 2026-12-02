@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import supertest from 'supertest';
 import sharp from 'sharp';
+import type { AddressInfo } from 'node:net';
+import { io as connect } from 'socket.io-client';
+import { attendanceJoinedSchema } from '@wheel/shared';
 import { createDb, migrationConfig } from '../src/database/db.js';
 import { readEnv } from '../src/config/env.js';
 import { createApplication } from '../src/app.js';
@@ -88,6 +91,7 @@ before(async () => {
     }),
     db,
   );
+  await new Promise<void>((resolve) => app.server.listen(0, '127.0.0.1', resolve));
   admin = await actor('admin@example.test');
   staff = await actor('staff@example.test');
   guest = await actor();
@@ -217,7 +221,43 @@ test('an existing assigned guest can register directly without duplicating the g
     1,
   );
 });
-test('closure, disabled self-registration and live draws reject registration without changing the pool', async () => {
+test('public arrival notices contain no identities and are emitted once after commit, never for retries', async () => {
+  const socket = connect(`http://127.0.0.1:${(app.server.address() as AddressInfo).port}`, {
+      autoConnect: false,
+      forceNew: true,
+    }),
+    notices: unknown[] = [];
+  try {
+    socket.on('attendance:joined', (notice: unknown) => notices.push(notice));
+    await new Promise<void>((resolve) => {
+      socket.once('connect', resolve);
+      socket.connect();
+    });
+    assert.equal(
+      (
+        await socket
+          .timeout(3000)
+          .emitWithAck('event:subscribe', { code: 'christmas-2026', audience: 'public' })
+      ).ok,
+      true,
+    );
+    const received = new Promise<unknown>((resolve) => socket.once('attendance:joined', resolve)),
+      requestId = randomUUID();
+    await register(admin, 'Private Arrival Name', requestId, null, true).expect(201);
+    const notice = attendanceJoinedSchema.parse(await received);
+    assert.deepEqual(Object.keys(notice), ['id']);
+    const saved = await db('attendance').where('registration_request_id', requestId).first();
+    assert.ok(saved);
+    assert.notEqual(notice.id, saved.id);
+    await register(admin, 'Private Arrival Name', requestId, null, true).expect(200);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal(notices.length, 1);
+  } finally {
+    socket.disconnect();
+  }
+});
+
+test('closure and disabled self-registration reject new guests; live draws allow arrivals without changing the saved pool', async () => {
   await db('events').where('id', eventId).update({ registration_open: false });
   await register(guest, 'Closed Guest').expect(409);
   await register(admin, 'Closed Admin', randomUUID(), null, true).expect(409);
@@ -233,6 +273,28 @@ test('closure, disabled self-registration and live draws reject registration wit
     .send({ prizeId, requestId: randomUUID() })
     .expect(201);
   const count = Number((await db('attendance').count('* as count').first())!.count);
-  await register(guest, 'During Draw').expect(409);
-  assert.equal(Number((await db('attendance').count('* as count').first())!.count), count);
+  const draw = await db('raffle_draws')
+      .where('event_id', eventId)
+      .orderBy('starts_at', 'desc')
+      .first(),
+    entries = await db('raffle_draw_entries').where('draw_id', draw.id).orderBy('ordinal'),
+    winner = await db('raffle_winners').where('draw_id', draw.id).first();
+  await Promise.all([
+    register(guest, 'During Draw').expect(201),
+    register(admin, 'Admin During Draw', randomUUID(), null, true).expect(201),
+  ]);
+  assert.equal(Number((await db('attendance').count('* as count').first())!.count), count + 2);
+  assert.deepEqual(
+    await db('raffle_draw_entries').where('draw_id', draw.id).orderBy('ordinal'),
+    entries,
+  );
+  assert.deepEqual(await db('raffle_winners').where('draw_id', draw.id).first(), winner);
+  const preview = (await admin.agent.get(`/api/raffle/${eventId}/pool?prizeId=${prizeId}`)).body
+    .items;
+  assert.equal(preview.length, entries.length);
+  assert.ok(
+    !preview.some((entry: { name: string }) =>
+      ['During Draw', 'Admin During Draw'].includes(entry.name),
+    ),
+  );
 });

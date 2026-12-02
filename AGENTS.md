@@ -27,6 +27,10 @@
   Registration photos are bounded, decoded, metadata-stripped, resized and stored in
   attendance bytea. Photo reads require admin or registration_staff; never expose them publicly.
   Registration requests are idempotent and serialize with event closure and draw creation.
+  New registrations, first check-ins and additive assignments/imports remain allowed during
+  spinning/revealed draws. They affect future draws only; never change a persisted snapshot.
+  Public attendance-joined notices contain only an opaque notification ID, with no identities
+  or photos. Emit them only after a first successful check-in commits, never on retries.
 - Public QR links carry secrets in fragments, cleared after loading. Store only SHA-256
   hashes of random credentials; issue them once and never include them in logs or audits.
 - Browser tests start their own Vite/Express servers and disposable PostgreSQL schema
@@ -50,9 +54,17 @@
   Privileged database owners remain outside the anti-tampering threat model.
 - The public projector is read-only. Screen setup changes local preferences only;
   fullscreen and synthesized Web Audio require browser gestures. Never autoplay sound.
+- Prize-to-draw selection is persisted per event and shared by operator/admin and public
+  previews. Selection writes lock the event and prize and reject unresolved live draws.
+  A new preview may replace a resolved result on screen, never erase or alter its history.
 - Presentation timing must not identify the winner locally when disconnected. Retain the
   last verified state and recover through public HTTP/Socket.IO state invalidation.
 - Celebrate each draw at most once per tab session, only within eight seconds of its
   persisted reveal. Honor reduced motion, stop hidden-tab effects and release resources.
 - Waiting previews expose eligible display names, counts and active prize branding.
   Never expose private participant profiles. Pre-reveal targets remain independent of winner identity.
+- The independent Name Picker uses admin-pasted lists, never attendance or participant rows.
+  Lists and immutable picks persist in PostgreSQL per event. Event locks serialize list saves
+  and picks; version checks reject stale edits, request IDs deduplicate picks, and only the
+  server clock reveals results. Keep pending names pinned to the snapshot so exclusions
+  cannot disclose the selected name. A list save starts a new round and retains pick history.

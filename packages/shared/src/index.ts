@@ -143,6 +143,8 @@ export const registrationInputSchema = z.object({
     .transform((value) => value.normalize('NFC').replace(/\s+/gu, ' ')),
 });
 export type RegistrationInput = z.infer<typeof registrationInputSchema>;
+export const attendanceJoinedSchema = z.object({ id: z.uuid() }).strict();
+export type AttendanceJoined = z.infer<typeof attendanceJoinedSchema>;
 export interface AttendanceEntry {
   id: string;
   attendanceId: string;
@@ -177,6 +179,7 @@ export interface ImportPreview {
 export type ServerEvents = {
   'event:updated': () => void;
   'attendance:stats': () => void;
+  'attendance:joined': (notice: AttendanceJoined) => void;
   'display:state': (state: { phase: 'waiting'; event: PublicEvent }) => void;
 };
 
@@ -236,6 +239,7 @@ export interface RaffleDraw {
 }
 export interface RaffleState {
   serverTime: string;
+  selectedPrizeId?: string | null;
   draw: RaffleDraw | null;
   waiting?: {
     eligibleCount: number;
@@ -243,3 +247,39 @@ export interface RaffleState {
     prize: { name: string; description: string; category: string; imageUrl: string | null } | null;
   };
 }
+export const raffleSelectionSchema = z.object({ prizeId: z.uuid() }).strict();
+
+export const namePickerListSchema = z
+  .object({
+    names: z.array(z.string().trim().min(1).max(120)).min(1).max(500),
+    removePicked: z.boolean(),
+    version: z.number().int().min(0),
+  })
+  .strict();
+export function parsePickerNames(text: string, separator: 'lines' | 'spaces' = 'lines'): string[] {
+  const names = text.split(separator === 'spaces' ? /[\s,;]+/u : /[,;\r\n]+/u);
+  const unique = new Map<string, string>();
+  for (const entry of names) {
+    const name = entry.trim().replace(/\s+/gu, ' ');
+    if (name && !unique.has(name.toLowerCase())) unique.set(name.toLowerCase(), name);
+  }
+  return [...unique.values()];
+}
+export interface NamePickerDraw {
+  id: string;
+  startsAt: string;
+  revealAt: string;
+  wheelNames: string[];
+  targetSegment: number;
+  winner: { name: string; segment: number } | null;
+}
+export interface NamePickerState {
+  serverTime: string;
+  names: string[];
+  draw: NamePickerDraw | null;
+}
+export interface NamePickerAdminState extends NamePickerState {
+  list: { names: string[]; removePicked: boolean; version: number };
+  history: { id: string; name: string; pickedAt: string }[];
+}
+export * from './bingo.js';

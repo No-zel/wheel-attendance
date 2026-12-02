@@ -3,6 +3,7 @@ import { config } from 'dotenv';
 import { randomUUID } from 'node:crypto';
 import {
   captureWheelNames,
+  expectWheelLandedAtAnnouncement,
   expectCachedWheelSpin,
   expectWheelName,
   expectWheelWinner,
@@ -120,6 +121,8 @@ test.describe.serial('Phase 3 raffle rehearsal', () => {
       await expect(display.getByRole('heading', { name: winnerName, exact: true })).toBeVisible();
       await expectWheelWinner(page, winnerName);
       await expectWheelWinner(display, winnerName);
+      await expectWheelLandedAtAnnouncement(page, winnerName);
+      await expectWheelLandedAtAnnouncement(display, winnerName);
       await expect(display.getByRole('button')).toHaveCount(0);
       expect(
         await display.locator('body').evaluate((body) => body.scrollHeight),

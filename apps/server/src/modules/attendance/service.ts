@@ -56,7 +56,6 @@ export async function checkIn(
         409,
         'Self-service check-in is disabled. Please see the registration team.',
       );
-    await assertNoDraw(tx, eventId);
     const query = tx('event_participants as ep')
       .join('participants as p', 'p.id', 'ep.participant_id')
       .where('ep.event_id', eventId);

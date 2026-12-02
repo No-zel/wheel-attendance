@@ -51,6 +51,7 @@ export function publicAttendanceRoutes(db: Knex, notify: Notify) {
         null,
       );
       notify(event.id);
+      if (!result.alreadyCheckedIn) notify(event.id, 'attendance:joined');
       res.status(result.alreadyCheckedIn ? 200 : 201).json(result);
     },
   );
@@ -72,6 +73,7 @@ export function publicAttendanceRoutes(db: Knex, notify: Notify) {
       if (!event) throw new HttpError(404, 'This event is unavailable.');
       const result = await checkIn(db, event.id, input, null);
       notify(event.id);
+      if (!result.alreadyCheckedIn) notify(event.id, 'attendance:joined');
       res.json(result);
     },
   );
@@ -127,6 +129,7 @@ export function attendanceRoutes(db: Knex, notify: Notify) {
           req.user!.id,
         );
       notify(eventId);
+      if (!result.alreadyCheckedIn) notify(eventId, 'attendance:joined');
       res.status(result.alreadyCheckedIn ? 200 : 201).json(result);
     },
   );
@@ -176,6 +179,7 @@ export function attendanceRoutes(db: Knex, notify: Notify) {
         .parse(req.body);
     const result = await checkIn(db, eventId, input, req.user!.id);
     notify(eventId);
+    if (!result.alreadyCheckedIn) notify(eventId, 'attendance:joined');
     res.json(result);
   });
   router.get('/:eventId/stats', async (req, res) => {

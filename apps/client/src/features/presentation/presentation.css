@@ -36,6 +36,54 @@
   grid-template-rows: auto minmax(0, 1fr) auto;
   gap: clamp(14px, 1.5vw, 30px);
 }
+.projector-attendance-toast {
+  position: absolute;
+  z-index: 5;
+  top: 32px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: max-content;
+  max-width: calc(100% - 64px);
+  padding: 12px 20px;
+  border: 1px solid #d9b97c80;
+  border-radius: 12px;
+  background: var(--primary);
+  box-shadow: 0 8px 28px #14080b50;
+  color: var(--screen-ivory);
+  pointer-events: none;
+  animation: attendance-toast-arrival 0.3s ease-out both;
+}
+.projector-attendance-toast > svg {
+  color: var(--screen-gold);
+  flex-shrink: 0;
+}
+.projector-attendance-toast strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+}
+.projector-attendance-toast span {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  color: #e2c9a3;
+}
+@keyframes attendance-toast-arrival {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -10px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+.presentation-screen[data-motion='reduced'] .projector-attendance-toast {
+  animation: none;
+}
 .projector-header {
   display: flex;
   justify-content: center;
@@ -44,6 +92,141 @@
   text-align: center;
   max-width: 86%;
   margin-inline: auto;
+}
+.projector-prize-announcement {
+  position: absolute;
+  z-index: 4;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: clamp(24px, 5vw, 80px);
+  background: #16090de8;
+  backdrop-filter: blur(14px);
+  pointer-events: none;
+  animation: prize-announcement-veil 4.8s ease both;
+}
+.projector-prize-announcement-card {
+  position: relative;
+  isolation: isolate;
+  width: min(100%, 1000px);
+  max-height: 100%;
+  overflow: hidden;
+  padding: clamp(22px, 4svh, 55px) clamp(20px, 4vw, 70px);
+  border: 1px solid #d9b97c80;
+  border-radius: 24px;
+  text-align: center;
+  background:
+    radial-gradient(ellipse at 50% 12%, #e8bb692b, transparent 65%),
+    linear-gradient(145deg, #62232c, #471a22);
+  box-shadow:
+    0 25px 100px #0006,
+    inset 0 0 0 8px #d9b97c0a;
+  animation: prize-announcement-card 4.8s cubic-bezier(0.22, 0.75, 0.18, 1) both;
+}
+.projector-prize-announcement-card > .prize-christmas-ribbon {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 12px;
+  width: fit-content;
+  max-width: 80%;
+  margin: 0 auto;
+  padding: 9px 22px;
+  border-block: 1px solid #d9b97c55;
+  background: #173e35;
+  color: #f0d49c;
+  font-size: clamp(9px, 0.85vw, 16px);
+}
+.prize-christmas-ribbon svg {
+  flex-shrink: 0;
+}
+.prize-christmas-sprig {
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  left: 0;
+  width: clamp(95px, 17vw, 210px);
+  pointer-events: none;
+}
+.prize-christmas-sprig.right {
+  left: auto;
+  right: 0;
+  transform: scaleX(-1);
+}
+.prize-pine-stem {
+  stroke: #5f8a6c;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.prize-ornament-line {
+  stroke: #e2c284;
+  stroke-width: 1;
+}
+.prize-christmas-bauble {
+  fill: #993447;
+  stroke: #d9b97c;
+}
+.prize-holly-berries {
+  fill: #c75c62;
+}
+.projector-prize-announcement-art {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  place-items: center;
+  height: clamp(90px, 30svh, 360px);
+  margin: 20px 0;
+  color: var(--screen-gold);
+}
+.projector-prize-announcement-art img {
+  display: block;
+  min-width: 0;
+  min-height: 0;
+  max-width: 100%;
+  max-height: 100%;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  filter: drop-shadow(0 14px 24px #0004);
+}
+.projector-prize-announcement-card h2 {
+  margin-top: 8px;
+  font-family: 'Playfair Display', serif;
+  font-size: clamp(28px, 4.5vw, 80px);
+  font-weight: 400;
+  line-height: 1.12;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.projector-prize-announcement-caption {
+  margin-top: 18px;
+  color: #e2c9a3;
+  font-size: clamp(12px, 1.2vw, 22px);
+}
+@keyframes prize-announcement-veil {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  10%,
+  88% {
+    opacity: 1;
+  }
+}
+@keyframes prize-announcement-card {
+  0% {
+    transform: translateY(35px) scale(0.92);
+  }
+  16%,
+  88% {
+    transform: translateY(0) scale(1);
+  }
+  100% {
+    transform: translateY(-16px) scale(1.025);
+  }
+}
+.presentation-screen[data-motion='reduced'] .projector-prize-announcement,
+.presentation-screen[data-motion='reduced'] .projector-prize-announcement-card {
+  animation: none;
 }
 .projector-event-logo {
   width: clamp(40px, 5vw, 85px);
@@ -78,7 +261,7 @@
   z-index: 1;
   inset: 40% 0 0;
   pointer-events: none;
-  backdrop-filter: blur(9px);
+  backdrop-filter: blur(3px);
   mask-image: linear-gradient(to bottom, transparent, #000 85%);
   background: linear-gradient(
     to bottom,
@@ -262,19 +445,6 @@
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
-.projector-result-seal {
-  display: inline-flex;
-  align-items: center;
-  gap: 9px;
-  border-top: 1px solid #d9b97c40;
-  padding-top: 15px;
-  margin-top: 23px;
-  color: #e1c38b;
-  font-size: clamp(11px, 0.9vw, 21px);
-}
-.projector-result-seal.claimed {
-  color: #d7ddb9;
-}
 .anticipation-dots {
   display: flex;
   gap: 7px;
@@ -444,10 +614,6 @@
   .projector-prize-icon {
     width: 46px;
     height: 46px;
-  }
-  .projector-result-seal {
-    padding-top: 10px;
-    margin-top: 15px;
   }
   .projector-footer {
     padding-top: 10px;

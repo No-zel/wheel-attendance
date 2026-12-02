@@ -170,6 +170,9 @@ refresh without repeated confetti/chimes, reduced motion and blocked storage.
   exception, image uploads, activation/deactivation and stock/claim counts.
 - `/admin/wheel`: active-event draw console, current eligibility, participant-name Canvas
   wheel, synchronized spin, fullscreen, confirmation and audited redraws.
+- `/admin/name-picker`: independent pasted-name wheel, admin-managed lists and pick history.
+- `/admin/bingo`: admin-controlled 75-ball Bingo, patterns, draws and verified winners.
+  Accepts commas/new lines for full names or spaces for single-word names.
 - `/admin/winners`: paginated draw history, unclaimed/redrawn filters, claims and
   inspection of immutable participant snapshots and action history.
 - `/admin/settings`: current account, database health and local deployment details.
@@ -184,6 +187,8 @@ refresh without repeated confetti/chimes, reduced motion and blocked storage.
   projector, participant-name Canvas wheel, festive effects, optional local sound,
   fullscreen, reduced motion and refresh/reconnect recovery. Add `?setup=1` for
   screen setup, or press S.
+- `/display/name-picker/:eventCode`: matching read-only projector for the independent name picker.
+- `/display/bingo/:eventCode`: read-only Bingo projector with recent calls, pattern and past winners.
 - Attendance QR modal generates a local QR image for the page URL. Open the app
   through its LAN address before sharing a QR; localhost points to each guest's
   own device. This general QR opens the form; it is not proof of identity.
@@ -219,7 +224,8 @@ packages (Inter and Playfair Display under their included SIL Open Font Licenses
    Public event/raffle responses and socket notifications never include them.
 7. Request IDs make retries idempotent. Registrations serialize on the event row,
    so closing registration or starting a raffle cannot leave partial guests or
-   change the frozen draw pool. Corrected attendance must be restored by an admin;
+   change the frozen draw pool. New guests can register during a spin or while a
+   winner awaits confirmation; they become eligible for future draws only. Corrected attendance must be restored by an admin;
    submitting the form again cannot reactivate it.
 8. Search/filter Attendance by name, department or present/voided status. Admins
    can open **Attendance history**, supply a reason and void or restore a record.
@@ -231,6 +237,12 @@ before starting the updated application. No existing profiles, attendance or dra
 history are deleted, and existing photos/credentials are never returned in list data.
 
 ## Run a raffle
+
+**Prize to draw** is a shared, saved selection: changing it updates both the admin/operator
+header and the public projector's prize name, image and waiting pool. It survives reloads.
+Switching after a confirmed/claimed result prepares a waiting preview for the next draw;
+the earlier winner remains in history. Selection is locked while a draw is spinning or
+awaiting confirmation. Apply migration `005_prize_preview` with `npm run db:migrate` when updating.
 
 1. Add prizes in **Prizes**: name, category, quantity, order, description and optional
    PNG/JPEG image. Quantity counts physical units, not prize definitions. Use the
@@ -247,14 +259,21 @@ history are deleted, and existing photos/credentials are never returned in list 
 4. Choose **Start the draw**. The server locks the event and prize, computes the
    eligible pool, persists the participant/prize/rule snapshots and one uniformly
    selected winner using Node `crypto.randomInt`, and reserves a prize unit before
-   broadcasting the spin. There is one spinning/revealed draw per event. Check-ins,
-   corrections, participant changes and prize/rule edits pause until it is resolved.
+   broadcasting the spin. There is one spinning/revealed draw per event. New
+   registrations, first check-ins and additive assignments/imports stay open and
+   affect future draws only. The projector briefly shows a top toast for new
+   attendance, grouping quick arrivals without exposing names or photos. Registration
+   retries and reconnects do not replay arrival notifications. Corrections, profile changes and prize/rule edits
+   pause until the current draw is resolved.
 5. Both wheels show eligible participant display names, with one segment per name.
    During a draw, labels stay pinned to the persisted snapshot. Public responses
    expose names only, without participant IDs, employee IDs or credentials.
    The pre-reveal animation target is sampled independently from the winner.
    The selected segment is sent only with the server-verified revealed winner;
-   the wheel then settles on that name. Disconnected displays cannot identify the
+   the wheel keeps moving while awaiting that response, then brakes onto that name.
+   Winner announcements, effects and chimes wait until the wheel has landed, so
+   a temporary animation segment cannot look like a different selected winner.
+   Reduced motion lands directly on the verified segment. Disconnected displays cannot identify the
    winner from a local timer. The animation is a presentation of the saved
    result, not a second lottery. Database/host administrators with direct access
    can still read the pending winner; this is not a cryptographic commit/reveal proof.
@@ -284,6 +303,53 @@ Draw/redraw requests carry a unique request ID. Retrying an uncertain request
 returns the recorded draw rather than selecting again. Confirm and claim actions
 are also idempotent. Do not use a new request ID to retry an unknown result; inspect
 the current state first. The browser retains a request ID for in-page network retries.
+
+## Use the independent name picker
+
+Apply additive migration `006_name_picker` with `npm run db:migrate`. Open **Name Picker**
+in the admin sidebar (`/admin/name-picker`) and select an event. Paste up to 500 names
+(120 characters each). Use **Commas or new lines** to preserve full names, or **Spaces**
+for single-word names. Empty entries and case-insensitive duplicates are removed.
+Choose whether picked names should be excluded from later spins, then click
+**Save list & reset picks**. Saving starts a fresh round and retains previous pick history.
+
+Activate the event, open **Open name picker display** on the projector, and click
+**Pick a name** from the admin screen. The saved list, spin and selected name synchronize
+through server polling. The projector has the same festive effects, zoomed spin,
+optional sound, fullscreen and reduced-motion setup as the raffle display.
+Lists cannot change during a spin. Unsaved edits must be saved or discarded before picking.
+Selections and snapshots persist in PostgreSQL; the server reveals the name only after
+the recorded spin deadline. Reloading either screen recovers the same result.
+Attendance, participant profiles, raffle eligibility and prize stock are unaffected.
+
+## Host Bingo
+
+Apply migrations through `008_bingo_prizes` with `npm run db:migrate`. Open **Bingo** in
+the admin sidebar (`/admin/bingo`) and select an active event. Choose a preset
+pattern or tap squares to create a custom one, then **Start first round**. The
+center square is free. Patterns stay fixed for that round.
+
+Open **Open Bingo display** on the projector (`/display/bingo/:eventCode`). Use
+**Draw next number** on the admin screen to call a random remaining number from
+the standard B1–15, I16–30, N31–45, G46–60 and O61–75 ranges. The read-only display
+refreshes every second with the latest ball, six recent calls, complete called
+number board, winning pattern and last 100 verified winners across rounds.
+Fullscreen requires clicking its button on the projector.
+
+Verify a player's physical card manually before recording their public display
+name and **Amount or Prize**. Bingo does not generate player cards or automatically verify
+claims. Multiple winners can receive the same amount or prize. Starting a new round clears called
+numbers while retaining immutable rounds, calls and winner history in PostgreSQL.
+Recording a winner shows a congratulations modal on the admin and projector screens.
+The modal collects the current round's winners with their amounts or prizes, scales
+from a single winner to multiple columns, and uses two columns on mobile. It remains
+visible until dismissed, the next called number or a new round, and recovers after reloading.
+Use the close button or Escape to dismiss it on that screen. Another recorded winner
+reopens the modal with the updated group; dismissing the admin modal leaves the projector's open.
+Draws and round changes serialize on the event, reject stale versions and
+deduplicate request IDs. After a network error, **Retry saved action** safely
+reuses the same request. Reloading recovers saved results. Attendance and raffle
+data are independent from Bingo.
 
 ## Set up the projector
 

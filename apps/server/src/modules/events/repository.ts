@@ -18,6 +18,8 @@ export interface EventRow {
   spin_duration_ms: number;
   logo_data: Buffer | null;
   version: number;
+  preview_prize_id: string | null;
+  preview_requested_at: Date | null;
 }
 export const eventSummary = (e: EventRow): EventSummary => ({
   id: e.id,

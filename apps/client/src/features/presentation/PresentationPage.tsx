@@ -3,7 +3,7 @@ import { useParams } from 'react-router-dom';
 import { Sparkles, Volume2, VolumeX } from 'lucide-react';
 import { usePublicEvent } from '../events/usePublicEvent';
 import { useRaffleState } from '../raffle/useRaffleState';
-import { useEventConnection } from '../../hooks/useEventConnection';
+import { useWheelResult } from '../raffle/useWheelResult';
 import { ApiError } from '../../services/api';
 import { useNetworkOnline, useReducedMotion, useScreenSettings } from './useScreenSettings';
 import { usePresentationAudio } from './usePresentationAudio';
@@ -12,23 +12,25 @@ import { FestiveOrnaments } from './FestiveOrnaments';
 import { PresentationEffects } from './PresentationEffects';
 import { ScreenSetup } from './ScreenSetup';
 import { RaffleStage } from './RaffleStage';
+import { AttendanceToast } from './AttendanceToast';
+import { PrizeAnnouncement } from './PrizeAnnouncement';
 import './presentation.css';
-function PresentationScreen({ code }: { code: string }) {
+function PresentationScreen({ code, namePicker = false }: { code: string; namePicker?: boolean }) {
   const eventQuery = usePublicEvent(code),
     event = eventQuery.data?.event,
-    state = useRaffleState(undefined, event?.code, 2000),
+    state = useRaffleState(undefined, event?.code, namePicker ? 1000 : 2000, namePicker),
     online = useNetworkOnline(),
     systemMotion = useReducedMotion(),
-    { settings, update } = useScreenSettings(code);
-  useEventConnection(event?.code, 'public');
+    { settings, update } = useScreenSettings(namePicker ? `name-picker:${code}` : code);
   const unavailable = [eventQuery.error, state.error].some(
       (e) => e instanceof ApiError && e.status === 404,
     ),
     draw = unavailable ? null : (state.data?.draw ?? null),
-    phase = presentationPhase(draw),
+    wheel = useWheelResult(draw),
+    phase = presentationPhase(wheel.presented),
     offset = state.data?.serverOffset ?? 0,
     reduced = systemMotion || settings.reduceMotion;
-  const sound = usePresentationAudio(draw, offset, settings.volume),
+  const sound = usePresentationAudio(wheel.presented, offset, settings.volume),
     [setup, setSetup] = useState(
       () => new URLSearchParams(window.location.search).get('setup') === '1',
     ),
@@ -110,9 +112,15 @@ function PresentationScreen({ code }: { code: string }) {
       data-sound={sound.ready ? 'on' : 'off'}
     >
       <FestiveOrnaments classic={event?.theme === 'classic'} />
+      {event && !unavailable && !namePicker && <AttendanceToast code={event.code} />}
+      <PrizeAnnouncement
+        selection={state.data?.selectedPrizeId}
+        waiting={state.data?.waiting}
+        enabled={!!event && !unavailable && fresh && phase === 'waiting' && !setup}
+      />
       <PresentationEffects
-        code={code}
-        draw={draw}
+        code={namePicker ? `name-picker:${code}` : code}
+        draw={wheel.presented}
         serverOffset={offset}
         particles={settings.particles}
         confetti={settings.confetti}
@@ -141,10 +149,12 @@ function PresentationScreen({ code }: { code: string }) {
             ) : (
               <RaffleStage
                 draw={draw}
+                onSettled={wheel.onSettled}
                 waiting={state.data?.waiting}
                 phase={phase}
                 serverOffset={offset}
                 reducedMotion={reduced}
+                namePicker={namePicker}
               />
             )}
             <footer className="projector-footer">
@@ -196,7 +206,13 @@ function PresentationScreen({ code }: { code: string }) {
     </main>
   );
 }
-export function PresentationPage() {
+export function PresentationPage({ namePicker = false }: { namePicker?: boolean }) {
   const { eventCode } = useParams();
-  return <PresentationScreen key={eventCode} code={eventCode ?? ''} />;
+  return (
+    <PresentationScreen
+      key={`${namePicker}:${eventCode}`}
+      code={eventCode ?? ''}
+      namePicker={namePicker}
+    />
+  );
 }

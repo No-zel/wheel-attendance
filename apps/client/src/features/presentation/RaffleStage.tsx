@@ -1,4 +1,4 @@
-import { CircleCheck, Gift, Sparkles } from 'lucide-react';
+import { Gift, Sparkles, UsersRound } from 'lucide-react';
 import { useLayoutEffect, useRef } from 'react';
 import type { RaffleDraw, RaffleState } from '@wheel/shared';
 import { WheelCanvas } from '../raffle/WheelCanvas';
@@ -9,12 +9,16 @@ export function RaffleStage({
   phase,
   serverOffset,
   reducedMotion,
+  namePicker = false,
+  onSettled,
 }: {
   draw: RaffleDraw | null;
   waiting: RaffleState['waiting'];
   phase: PresentationPhase;
   serverOffset: number;
   reducedMotion: boolean;
+  namePicker?: boolean;
+  onSettled: (drawId: string) => void;
 }) {
   const stage = useRef<HTMLElement>(null),
     camera = useRef<HTMLDivElement>(null),
@@ -57,7 +61,9 @@ export function RaffleStage({
       <div className="projector-wheel">
         <div ref={camera} className="projector-wheel-camera">
           <WheelCanvas
+            namePicker={namePicker}
             draw={phase === 'waiting' ? null : draw}
+            onSettled={onSettled}
             serverOffset={serverOffset}
             poolSize={count ?? 0}
             names={waiting?.wheelNames}
@@ -66,7 +72,11 @@ export function RaffleStage({
         </div>
         <p className="projector-pool-count" aria-hidden={spinning}>
           <strong>{count?.toLocaleString() ?? '—'}</strong>{' '}
-          {phase === 'waiting' ? 'eligible participants' : 'guests in this draw'}
+          {namePicker
+            ? 'names on the wheel'
+            : phase === 'waiting'
+              ? 'eligible participants'
+              : 'guests in this draw'}
         </p>
       </div>
       <div className="projector-story" aria-hidden={spinning} inert={spinning}>
@@ -75,7 +85,11 @@ export function RaffleStage({
             <img src={image} alt="Current prize" />
           ) : (
             <span className="projector-prize-icon">
-              <Gift size={30} strokeWidth={1.1} />
+              {namePicker ? (
+                <UsersRound size={30} strokeWidth={1.1} />
+              ) : (
+                <Gift size={30} strokeWidth={1.1} />
+              )}
             </span>
           )}
           <div>
@@ -138,13 +152,9 @@ export function RaffleStage({
                 {phase === 'claimed' ? 'A GIFT. A SMILE. A MEMORY.' : 'CONGRATULATIONS'}
               </span>
               <h3>{draw.winner.name}</h3>
-              <p className="projector-department">{draw.winner.department ?? 'Our guest'}</p>
-              {phase === 'claimed' && (
-                <div className="projector-result-seal claimed">
-                  <CircleCheck size={17} />
-                  <span>Prize received. Enjoy your gift.</span>
-                </div>
-              )}
+              <p className="projector-department">
+                {namePicker ? 'The wheel picked you!' : (draw.winner.department ?? 'Our guest')}
+              </p>
             </div>
           )
         )}

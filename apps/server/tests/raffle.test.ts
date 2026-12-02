@@ -12,6 +12,8 @@ import { seedDevelopment } from '../src/database/seeds/development.js';
 import { createApplication } from '../src/app.js';
 import { hashPassword } from '../src/utils/password.js';
 import type { RaffleDraw, EventSummary } from '@wheel/shared';
+import { parsePickerNames, type NamePickerAdminState, type NamePickerState } from '@wheel/shared';
+import { namePickerService } from '../src/modules/name-picker/service.js';
 const url = process.env.TEST_DATABASE_URL;
 if (!url || !new URL(url).pathname.endsWith('_test') || url === process.env.DATABASE_URL)
   throw new Error('A dedicated _test PostgreSQL database is required.');
@@ -207,6 +209,38 @@ test('public waiting preview exposes wheel names, eligible count and prize brand
     .expect(404);
 });
 
+test('prize previews are authorized, event-scoped and shared between operator state and the public projector', async () => {
+  const path = `/raffle/${eventId}/selection`,
+    otherPrize = await newPrize('Selected preview prize', 2);
+  await staff.agent
+    .post(`/api${path}`)
+    .set('X-CSRF-Token', staff.csrf)
+    .send({ prizeId: otherPrize })
+    .expect(403);
+  await supertest(app.app).post(`/api${path}`).send({ prizeId: otherPrize }).expect(403);
+  const selected = (await post(path, { prizeId: otherPrize }, operator).expect(200)).body;
+  assert.equal(selected.selectedPrizeId, otherPrize);
+  assert.equal(selected.draw, null);
+  assert.equal(selected.waiting.prize.name, 'Selected preview prize');
+  const publicView = (
+    await supertest(app.app).get('/api/public/events/christmas-2026/raffle').expect(200)
+  ).body;
+  assert.equal(publicView.selectedPrizeId, otherPrize);
+  assert.equal(publicView.waiting.prize.name, selected.waiting.prize.name);
+  assert.equal((await db('events').where('id', eventId).first()).preview_prize_id, otherPrize);
+  const [otherEvent] = await db('events')
+      .insert({ code: 'preview-other', name: 'Other event', starts_at: '2020-01-01T00:00:00Z' })
+      .returning('id'),
+    [foreignPrize] = await db('prizes')
+      .insert({ event_id: otherEvent.id, name: 'Foreign prize', quantity: 1 })
+      .returning('id');
+  await post(path, { prizeId: foreignPrize.id }).expect(409);
+  const inactive = await newPrize('Inactive preview prize');
+  await db('prizes').where('id', inactive).update({ status: 'inactive' });
+  await post(path, { prizeId: inactive }).expect(409);
+  await post(path, { prizeId }).expect(200);
+});
+
 test('12 concurrent draw requests select one winner, freeze 500 entries and reserve one unit', async () => {
   const results = await Promise.all(
     Array.from({ length: 12 }, () =>
@@ -217,6 +251,7 @@ test('12 concurrent draw requests select one winner, freeze 500 entries and rese
   assert.equal(results.filter((r) => r.status === 409).length, 11);
   firstDraw = results.find((r) => r.status === 201)!.body.draw;
   assert.equal(firstDraw.winner, null);
+  await post(`/raffle/${eventId}/selection`, { prizeId }).expect(409);
   assert.equal(firstDraw.poolSize, 500);
   assert.equal(firstDraw.segments, 60);
   const entries = await db('raffle_draw_entries').where('draw_id', firstDraw.id);
@@ -296,7 +331,7 @@ test('database rejects snapshot mutation, winner replacement, early reveal and h
     { code: '23514' },
   );
 });
-test('attendance, membership, event and prize mutations cannot change the locked draw pool', async () => {
+test('new attendance and members are accepted while the draw snapshot stays frozen', async () => {
   const absent = await db('event_participants as ep')
       .where('ep.event_id', eventId)
       .whereNotExists(
@@ -310,8 +345,29 @@ test('attendance, membership, event and prize mutations cannot change the locked
     `/attendance/${eventId}/check-in`,
     { participantId: absent.participant_id, stationId: station.id },
     staff,
-  ).expect(409);
-  await post('/participants', { eventId, firstName: 'Blocked', lastName: 'Guest' }).expect(409);
+  ).expect(200);
+  const joined = await post('/participants', {
+    eventId,
+    firstName: 'New',
+    lastName: 'Guest',
+  }).expect(201);
+  assert.equal((await db('raffle_draw_entries').where('draw_id', firstDraw.id)).length, 500);
+  assert.equal(
+    await db('raffle_draw_entries')
+      .where({ draw_id: firstDraw.id, participant_id: joined.body.id })
+      .first(),
+    undefined,
+  );
+  const preview = (await operator.agent.get(`/api/raffle/${eventId}/pool?prizeId=${prizeId}`)).body
+    .items;
+  assert.equal(preview.length, 500);
+  assert.ok(
+    !preview.some((entry: { participantId: string }) => entry.participantId === joined.body.id),
+  );
+  const display = (await supertest(app.app).get('/api/public/events/christmas-2026/raffle')).body
+    .draw;
+  assert.equal(display.poolSize, 500);
+  assert.deepEqual(display.wheelNames, firstDraw.wheelNames);
   const current = (await admin.agent.get('/api/events')).body.items[0];
   await put(`/events/${eventId}`, current).expect(409);
   const prize = (await admin.agent.get(`/api/prizes?eventId=${eventId}`)).body.items.find(
@@ -348,17 +404,28 @@ test('confirmation is idempotent, previous winners are excluded unless prize per
   await confirm(firstDraw.id);
   const entries = (await admin.agent.get(`/api/raffle/${eventId}/pool?prizeId=${prizeId}`)).body
     .items;
-  assert.equal(entries.length, 499);
+  assert.equal(entries.length, 500);
   assert.ok(!entries.some((p: { participantId: string }) => p.participantId === firstWinner));
   const special = await newPrize('Repeat-friendly category', 1, true);
   const repeat = (await operator.agent.get(`/api/raffle/${eventId}/pool?prizeId=${special}`)).body
     .items;
-  assert.equal(repeat.length, 500);
+  assert.equal(repeat.length, 501);
   assert.ok(repeat.some((p: { participantId: string }) => p.participantId === firstWinner));
   assert.equal(
     (await db('audit_logs').where({ entity_id: firstDraw.id, action: 'raffle.confirmed' })).length,
     1,
   );
+  const winnerBefore = await db('raffle_winners').where('draw_id', firstDraw.id).first();
+  const preview = (await post(`/raffle/${eventId}/selection`, { prizeId: special }).expect(200))
+    .body;
+  assert.equal(preview.draw, null);
+  assert.equal(preview.selectedPrizeId, special);
+  assert.equal(preview.waiting.prize.name, 'Repeat-friendly category');
+  const recovered = (await operator.agent.get(`/api/raffle/${eventId}/state`).expect(200)).body;
+  assert.equal(recovered.selectedPrizeId, special);
+  assert.equal(recovered.draw, null);
+  assert.deepEqual(await db('raffle_winners').where('draw_id', firstDraw.id).first(), winnerBefore);
+  assert.equal((await db('raffle_draw_entries').where('draw_id', firstDraw.id)).length, 500);
 });
 test('claims persist without releasing stock; quantities cannot drop below awarded units', async () => {
   await post(`/raffle/${eventId}/draws/${firstDraw.id}/claim`).expect(200);
@@ -466,4 +533,121 @@ test('automatic confirmation waits for reveal; repeated draw request returns the
   assert.equal(result.winner?.status, 'confirmed');
   assert.equal((await db('raffle_winners').where('draw_id', first.id)).length, 1);
   await post(`/raffle/${eventId}/draw`, { prizeId, requestId }).expect(409);
+});
+
+test('independent name lists parse full names or spaces and require admin, CSRF and a current version', async () => {
+  assert.deepEqual(parsePickerNames(' Ana Santos, Ben Cruz\nCarla Reyes; ana santos, , '), [
+    'Ana Santos',
+    'Ben Cruz',
+    'Carla Reyes',
+  ]);
+  assert.deepEqual(parsePickerNames(' Ana Ben\tCarla\nAna ', 'spaces'), ['Ana', 'Ben', 'Carla']);
+  await supertest(app.app).get(`/api/name-picker/${eventId}`).expect(401);
+  await staff.agent.get(`/api/name-picker/${eventId}`).expect(403);
+  await operator.agent.get(`/api/name-picker/${eventId}`).expect(403);
+  const input = {
+    names: ['Ana Santos', 'Ben Cruz', 'Carla Reyes', 'ana santos'],
+    removePicked: true,
+    version: 0,
+  };
+  await admin.agent.put(`/api/name-picker/${eventId}`).send(input).expect(403);
+  await put(`/name-picker/${eventId}`, { ...input, names: [] }).expect(400);
+  await put(`/name-picker/${eventId}`, { ...input, names: [',;'] }).expect(400);
+  await put(`/name-picker/${eventId}`, { ...input, names: Array(501).fill('Ana') }).expect(400);
+  await put(`/name-picker/${eventId}`, { ...input, names: ['a'.repeat(121)] }).expect(400);
+  const saved = (await put(`/name-picker/${eventId}`, input).expect(200))
+    .body as NamePickerAdminState;
+  assert.deepEqual(saved.names, ['Ana Santos', 'Ben Cruz', 'Carla Reyes']);
+  assert.equal(saved.list.version, 1);
+  await put(`/name-picker/${eventId}`, input).expect(409);
+  const other = (
+    await post('/events', {
+      code: 'private-picker',
+      name: 'Private name picker',
+      venue: '',
+      description: '',
+      startsAt: '2020-01-01T18:00:00+08:00',
+    }).expect(201)
+  ).body.event;
+  await supertest(app.app).get('/api/public/events/private-picker/name-picker').expect(404);
+  await post(`/name-picker/${other.id}/pick`, { requestId: randomUUID(), version: 1 }).expect(409);
+});
+
+test('name picks persist once, freeze independent rosters, conceal selections until reveal and retain history across list resets', async () => {
+  const counts = async () =>
+    Promise.all(
+      ['attendance', 'participants', 'raffle_draws', 'raffle_winners'].map(async (table) =>
+        Number((await db(table).count('* as n').first())!.n),
+      ),
+    );
+  const beforeCounts = await counts(),
+    ids = Array.from({ length: 8 }, () => randomUUID()),
+    responses = await Promise.all(
+      ids.map((requestId) => post(`/name-picker/${eventId}/pick`, { requestId, version: 1 })),
+    );
+  assert.equal(responses.filter((response) => response.status === 201).length, 1);
+  assert.equal(responses.filter((response) => response.status === 409).length, 7);
+  const index = responses.findIndex((response) => response.status === 201),
+    first = responses[index]!.body as NamePickerAdminState,
+    id = first.draw!.id;
+  assert.equal(first.draw!.winner, null);
+  assert.equal(first.history.length, 0);
+  assert.equal(first.names.length, 3);
+  const retry = (
+    await post(`/name-picker/${eventId}/pick`, { requestId: ids[index], version: 1 }).expect(201)
+  ).body as NamePickerAdminState;
+  assert.equal(retry.draw!.id, id);
+  await put(`/name-picker/${eventId}`, {
+    names: ['New name'],
+    removePicked: true,
+    version: 1,
+  }).expect(409);
+  const code = (await db('events').where('id', eventId).first()).code;
+  const publicPending = (
+    await supertest(app.app).get(`/api/public/events/${code}/name-picker`).expect(200)
+  ).body as NamePickerState;
+  assert.equal(publicPending.draw!.winner, null);
+  assert.deepEqual(publicPending.names, first.names);
+  assert.deepEqual(Object.keys(publicPending).sort(), ['draw', 'names', 'serverTime']);
+  assert.deepEqual(Object.keys(publicPending.draw!).sort(), [
+    'id',
+    'revealAt',
+    'startsAt',
+    'targetSegment',
+    'wheelNames',
+    'winner',
+  ]);
+  await assert.rejects(
+    db('name_picker_draws').where('id', id).update({ winner_ordinal: 0 }),
+    /immutable/i,
+  );
+  await assert.rejects(db('name_picker_draws').where('id', id).delete(), /immutable/i);
+  await delay(Math.max(0, Date.parse(first.draw!.revealAt) - Date.now()) + 50);
+  const recovered = (await namePickerService(db).publicState(eventId)) as NamePickerState;
+  assert.ok(recovered.draw!.winner);
+  assert.equal(
+    recovered.draw!.winner!.name,
+    recovered.draw!.wheelNames[recovered.draw!.winner!.segment],
+  );
+  assert.equal(recovered.names.length, 2);
+  assert.ok(!recovered.names.includes(recovered.draw!.winner!.name));
+  const next = (
+    await post(`/name-picker/${eventId}/pick`, { requestId: randomUUID(), version: 1 }).expect(201)
+  ).body as NamePickerAdminState;
+  assert.deepEqual(next.draw!.wheelNames, recovered.names);
+  assert.equal(next.draw!.winner, null);
+  await delay(Math.max(0, Date.parse(next.draw!.revealAt) - Date.now()) + 50);
+  const saved = (
+    await put(`/name-picker/${eventId}`, {
+      names: ['Fresh Name'],
+      removePicked: false,
+      version: 1,
+    }).expect(200)
+  ).body as NamePickerAdminState;
+  assert.equal(saved.draw, null);
+  assert.deepEqual(saved.names, ['Fresh Name']);
+  assert.equal(saved.history.length, 2);
+  assert.equal(saved.list.removePicked, false);
+  assert.deepEqual(await counts(), beforeCounts);
+  assert.equal((await db('name_picker_draws').where('id', id)).length, 1);
 });

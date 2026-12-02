@@ -15,6 +15,8 @@ import {
   Trophy,
   X,
   Disc3,
+  UsersRound,
+  Grid3X3,
 } from 'lucide-react';
 import { useAuth, useLogout } from '../hooks/useAuth';
 import { Button } from '../components/ui/button';
@@ -24,6 +26,8 @@ const navigation = [
   ['Events', '/admin/events', CalendarDays],
   ['Attendance', '/admin/attendance', ClipboardCheck],
   ['Wheel Picker', '/admin/wheel', Disc3],
+  ['Name Picker', '/admin/name-picker', UsersRound],
+  ['Bingo', '/admin/bingo', Grid3X3],
   ['Prizes', '/admin/prizes', Gift],
   ['Winners', '/admin/winners', Trophy],
   ['Reports', '/admin/reports', ChartNoAxesCombined],

@@ -9,7 +9,7 @@ import {
   type ImportRowPreview,
 } from '@wheel/shared';
 import { HttpError } from '../../middleware/errors.js';
-import { assertEditable, assertNoDraw, lockEvent } from '../events/management.js';
+import { assertEditable, lockEvent } from '../events/management.js';
 import { audit } from '../../utils/audit.js';
 import { insertParticipant } from './service.js';
 
@@ -172,7 +172,6 @@ export async function previewImport(
 export async function commitImport(db: Knex, actor: string, eventId: string, inputs: unknown[]) {
   return db.transaction(async (tx) => {
     assertEditable(await lockEvent(tx, eventId));
-    await assertNoDraw(tx, eventId);
     // Revalidate inside the same transaction; the preview is advisory, never trusted.
     const preview = await previewImport(tx, eventId, inputs);
     if (preview.rejected)

@@ -9,6 +9,24 @@ export async function captureWheelNames(page: Page) {
     Object.defineProperty(window, 'wheelPaintedNames', { value: painted });
     Object.defineProperty(window, 'wheelPaintedAngles', { value: angles });
     Object.defineProperty(window, 'wheelPaintStats', { value: stats });
+    const announcements: { name: string; aligned: boolean; motion: string | undefined }[] = [];
+    Object.defineProperty(window, 'wheelAnnouncements', { value: announcements });
+    new MutationObserver(() => {
+      const name = document.querySelector(
+        '.winner-announcement h3, .projector-winner h3',
+      )?.textContent;
+      if (!name || announcements.some((item) => item.name === name)) return;
+      const angle = angles.get(name),
+        face = document.querySelector<HTMLCanvasElement>('.wheel-face');
+      if (angle === undefined || !face) return;
+      const matrix = new DOMMatrixReadOnly(getComputedStyle(face).transform),
+        difference = angle + Math.atan2(matrix.b, matrix.a) + Math.PI / 2;
+      announcements.push({
+        name,
+        aligned: Math.abs(Math.atan2(Math.sin(difference), Math.cos(difference))) < 0.01,
+        motion: face.dataset.motion,
+      });
+    }).observe(document, { childList: true, subtree: true });
     CanvasRenderingContext2D.prototype.fillText = function (...args) {
       painted.add(args[0]);
       stats.texts++;
@@ -17,6 +35,22 @@ export async function captureWheelNames(page: Page) {
       return original.apply(this, args);
     };
   });
+}
+
+export async function expectWheelLandedAtAnnouncement(page: Page, name: string) {
+  await expect
+    .poll(() =>
+      page.evaluate(
+        (value) =>
+          (
+            window as unknown as {
+              wheelAnnouncements: { name: string; aligned: boolean; motion: string }[];
+            }
+          ).wheelAnnouncements.find((item) => item.name === value),
+        name,
+      ),
+    )
+    .toEqual({ name, aligned: true, motion: 'settled' });
 }
 
 export async function expectWheelName(page: Page, name: string) {

@@ -31,7 +31,6 @@ export async function createParticipant(
 ) {
   return db.transaction(async (tx) => {
     assertEditable(await lockEvent(tx, eventId));
-    await assertNoDraw(tx, eventId);
     const id = await insertParticipant(tx, eventId, input);
     await audit(tx, actor, eventId, 'participant.created', 'participant', id, input);
     return id;
@@ -90,7 +89,6 @@ export async function updateParticipant(
 export async function assignParticipant(db: Knex, actor: string, eventId: string, id: string) {
   await db.transaction(async (tx) => {
     assertEditable(await lockEvent(tx, eventId));
-    await assertNoDraw(tx, eventId);
     if (!(await tx('participants').where({ id }).first()))
       throw new HttpError(404, 'Participant not found.');
     await tx('event_participants').insert({ event_id: eventId, participant_id: id });

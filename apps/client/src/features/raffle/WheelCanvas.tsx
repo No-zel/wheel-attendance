@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { RaffleDraw } from '@wheel/shared';
-import { wheelMotion } from './wheelMotion';
+import { settleRotation, wheelMotion, wheelSettleMs, winnerSettle } from './wheelMotion';
 const tau = Math.PI * 2;
 const emptyNames: string[] = [];
 export function WheelCanvas({
@@ -9,12 +9,16 @@ export function WheelCanvas({
   poolSize = 0,
   names,
   reducedMotion,
+  namePicker = false,
+  onSettled,
 }: {
   draw: RaffleDraw | null;
   serverOffset?: number;
   poolSize?: number;
   names?: string[];
   reducedMotion?: boolean;
+  namePicker?: boolean;
+  onSettled?: (drawId: string) => void;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null),
     decoration = useRef<HTMLCanvasElement>(null),
@@ -27,6 +31,8 @@ export function WheelCanvas({
     revealed: boolean;
     settleFrom: number;
     settleAt: number | null;
+    settleTo: number;
+    notified: boolean;
   } | null>(null);
   // Rasterize names and decorations only when the roster, fonts or layout changes.
   // Animate the cached face while keeping the pointer and frame fixed above it.
@@ -121,7 +127,7 @@ export function WheelCanvas({
       gold.addColorStop(0.54, '#dcb468');
       gold.addColorStop(1, '#956022');
       context.shadowColor = '#efc66a80';
-      context.shadowBlur = size * 0.014;
+      context.shadowBlur = size * 0.006;
       context.shadowOffsetY = size * 0.003;
       context.beginPath();
       context.moveTo(center - pointerWidth, pointerTop);
@@ -198,43 +204,59 @@ export function WheelCanvas({
       clockOffset.current += (serverOffset - clockOffset.current) * 0.08;
       const now = Date.now() + clockOffset.current,
         motion = draw ? wheelMotion(draw, now, segments) : null,
-        progress = motion?.progress ?? 0;
-      let rotation = draw ? (reduced ? (progress >= 1 ? motion!.target : 0) : motion!.rotation) : 0,
-        settling = false;
+        verified = !!draw && draw.status !== 'spinning' && !!draw.winner && now >= end;
+      let rotation = draw ? (reduced ? 0 : motion!.rotation) : 0,
+        settling = false,
+        notify = false;
       if (draw && motion) {
-        const verified = draw.status !== 'spinning' && !!draw.winner && now >= end;
+        const winnerTarget = verified
+          ? wheelMotion(draw, now, segments, draw.winner!.segment).target
+          : 0;
         if (previous.current?.id !== draw.id) {
           previous.current = {
             id: draw.id,
-            rotation,
+            rotation: verified ? winnerTarget : rotation,
             revealed: verified,
-            settleFrom: rotation,
+            settleFrom: verified ? winnerTarget : rotation,
             settleAt: null,
+            settleTo: winnerTarget,
+            notified: false,
           };
         }
         const last = previous.current;
         if (verified && draw.winner) {
-          const winnerTarget = wheelMotion(draw, now, segments, draw.winner.segment).target,
-            finalRotation = motion.target + ((((winnerTarget - motion.target) % tau) + tau) % tau);
           if (!last.revealed) {
             last.settleFrom = last.rotation;
             last.settleAt = performance.now();
+            last.settleTo = winnerSettle(last.rotation, winnerTarget);
           }
-          const elapsed = last.settleAt === null ? 1 : (performance.now() - last.settleAt) / 900,
+          const elapsed =
+              last.settleAt === null ? 1 : (performance.now() - last.settleAt) / wheelSettleMs,
             amount = reduced ? 1 : Math.min(1, Math.max(0, elapsed));
-          rotation = last.settleFrom + (finalRotation - last.settleFrom) * (1 - (1 - amount) ** 3);
+          rotation = settleRotation(last.settleFrom, last.settleTo, amount);
           settling = amount < 1;
+          if (!settling && !last.notified) {
+            last.notified = true;
+            notify = true;
+          }
         }
         last.rotation = rotation;
         last.revealed = verified;
       } else previous.current = null;
       el.style.transform = `rotate(${rotation}rad)`;
-      if ((draw && draw.status === 'spinning' && now < end) || settling)
-        frame = window.requestAnimationFrame(animate);
+      el.dataset.motion = !draw
+        ? 'waiting'
+        : !verified
+          ? 'spinning'
+          : settling
+            ? 'settling'
+            : 'settled';
+      if (notify && draw) onSettled?.(draw.id);
+      if ((draw && !verified) || settling) frame = window.requestAnimationFrame(animate);
     }
     animate();
     return () => window.cancelAnimationFrame(frame);
-  }, [draw, serverOffset, reducedMotion, segments]);
+  }, [draw, serverOffset, reducedMotion, segments, onSettled]);
   return (
     <div className="wheel-canvas-wrap">
       <canvas
@@ -242,9 +264,13 @@ export function WheelCanvas({
         className="wheel-face"
         role="img"
         aria-label={
-          draw?.status === 'spinning'
-            ? 'Participant name wheel spinning; waiting for the server-selected winner'
-            : 'Raffle wheel with participant names'
+          namePicker
+            ? draw?.status === 'spinning'
+              ? 'Name picker spinning; waiting for the saved result'
+              : 'Name picker wheel with pasted names'
+            : draw?.status === 'spinning'
+              ? 'Participant name wheel spinning; waiting for the server-selected winner'
+              : 'Raffle wheel with participant names'
         }
       />
       <canvas ref={decoration} className="wheel-decoration" aria-hidden="true" />
@@ -252,8 +278,12 @@ export function WheelCanvas({
         {draw?.status === 'spinning'
           ? 'Spinning · result selected and saved by the server'
           : draw?.winner
-            ? 'The recorded winner is displayed.'
-            : 'Eligible participant names appear on the wheel.'}
+            ? namePicker
+              ? 'The picked name is displayed.'
+              : 'The recorded winner is displayed.'
+            : namePicker
+              ? 'Your saved names appear on the wheel.'
+              : 'Eligible participant names appear on the wheel.'}
       </p>
     </div>
   );

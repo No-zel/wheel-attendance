@@ -1,0 +1,323 @@
+import { useMemo, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Monitor, UsersRound } from 'lucide-react';
+import { parsePickerNames, namePickerListSchema, type NamePickerAdminState } from '@wheel/shared';
+import { api, ApiError } from '../../services/api';
+import { useEvents } from '../../hooks/useEvents';
+import { newRequestId } from '../../lib/requestId';
+import { Button } from '../../components/ui/button';
+import { Loading, ErrorState, Empty } from '../../components/Feedback';
+import { WheelCanvas } from '../raffle/WheelCanvas';
+import { pickerPresentation } from './presentation';
+import { useWheelResult } from '../raffle/useWheelResult';
+
+export function NamePickerWorkspace() {
+  const events = useEvents(),
+    [eventId, setEventId] = useState('');
+  const event =
+    events.data?.items.find((item) => item.id === eventId) ??
+    events.data?.items.find((item) => item.status === 'active') ??
+    events.data?.items[0];
+  if (events.isPending) return <Loading />;
+  if (events.error) return <ErrorState error={events.error} />;
+  if (!event)
+    return <Empty title="Create an event first">Add an event to use the name picker.</Empty>;
+  return (
+    <>
+      <div className="page-heading">
+        <div>
+          <span className="section-kicker">A LITTLE SPONTANEOUS FUN</span>
+          <h1>Name Picker</h1>
+          <p>Paste your own names and let the wheel choose.</p>
+        </div>
+        <Button asChild variant="outline">
+          <a href={`/display/name-picker/${event.code}`} target="_blank" rel="noreferrer">
+            <Monitor size={16} />
+            Open name picker display
+          </a>
+        </Button>
+      </div>
+      <div className="event-selection">
+        <label>
+          Event
+          <select value={event.id} onChange={(e) => setEventId(e.target.value)}>
+            {events.data.items.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name} · {item.status}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <NamePickerEditor
+        key={event.id}
+        eventId={event.id}
+        active={event.status === 'active'}
+        archived={event.status === 'archived'}
+        spinDuration={event.spinDurationMs / 1000}
+      />
+    </>
+  );
+}
+function NamePickerEditor({
+  eventId,
+  active,
+  archived,
+  spinDuration,
+}: {
+  eventId: string;
+  active: boolean;
+  archived: boolean;
+  spinDuration: number;
+}) {
+  const client = useQueryClient(),
+    state = useQuery({
+      queryKey: ['name-picker', eventId],
+      queryFn: async () => {
+        const start = Date.now(),
+          result = await api<NamePickerAdminState>(`/name-picker/${eventId}`);
+        return {
+          ...result,
+          serverOffset: Date.parse(result.serverTime) - (start + Date.now()) / 2,
+        };
+      },
+      refetchInterval: 1000,
+      staleTime: 0,
+    });
+  const [draft, setDraft] = useState<{
+      text: string;
+      separator: 'lines' | 'spaces';
+      removePicked: boolean;
+      version: number;
+    } | null>(null),
+    [pending, setPending] = useState(false),
+    [retrying, setRetrying] = useState(false),
+    [error, setError] = useState(''),
+    [notice, setNotice] = useState(''),
+    attempt = useRef<{ requestId: string; version: number } | null>(null);
+  const form = draft ?? {
+      text: state.data?.list.names.join('\n') ?? '',
+      separator: 'lines' as const,
+      removePicked: state.data?.list.removePicked ?? true,
+      version: state.data?.list.version ?? 0,
+    },
+    parsed = useMemo(
+      () => parsePickerNames(form.text, form.separator),
+      [form.text, form.separator],
+    ),
+    presentation = state.data ? pickerPresentation(state.data) : null,
+    draw = presentation?.draw ?? null,
+    wheel = useWheelResult(draw),
+    spinning = !!draw && !wheel.ready,
+    locked = pending || retrying || spinning || archived,
+    valid = namePickerListSchema.safeParse({
+      names: parsed,
+      removePicked: form.removePicked,
+      version: form.version,
+    });
+  function edit(change: Partial<typeof form>) {
+    setDraft({ ...form, ...change });
+    setNotice('');
+  }
+  async function save() {
+    if (!valid.success || locked) return;
+    setPending(true);
+    setError('');
+    setNotice('');
+    try {
+      await api(`/name-picker/${eventId}`, { method: 'PUT', body: JSON.stringify(valid.data) });
+      await client.invalidateQueries({ queryKey: ['name-picker', eventId] });
+      setDraft(null);
+      setNotice('Name list saved. Ready for a fresh round.');
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setPending(false);
+    }
+  }
+  async function pick() {
+    if (!state.data || pending || spinning || archived) return;
+    setPending(true);
+    setError('');
+    setNotice('');
+    try {
+      attempt.current ??= { requestId: newRequestId(), version: state.data.list.version };
+      await api(`/name-picker/${eventId}/pick`, {
+        method: 'POST',
+        body: JSON.stringify(attempt.current),
+      });
+      attempt.current = null;
+      setRetrying(false);
+      await client.invalidateQueries({ queryKey: ['name-picker', eventId] });
+    } catch (e) {
+      setError((e as Error).message);
+      if (e instanceof ApiError && e.status < 500) {
+        attempt.current = null;
+        setRetrying(false);
+      } else setRetrying(true);
+    } finally {
+      setPending(false);
+    }
+  }
+  if (state.isPending) return <Loading />;
+  if (state.error) return <ErrorState error={state.error} retry={() => void state.refetch()} />;
+  return (
+    <>
+      <div className="raffle-workspace">
+        <section className="panel wheel-stage">
+          <div className="wheel-stage-top">
+            <span>
+              {spinning
+                ? 'SPINNING'
+                : draw?.winner
+                  ? 'THE WHEEL HAS CHOSEN'
+                  : 'READY FOR A LITTLE MAGIC'}
+            </span>
+            <UsersRound size={18} />
+          </div>
+          <h2>Name Picker</h2>
+          <WheelCanvas
+            namePicker
+            draw={draw}
+            onSettled={wheel.onSettled}
+            names={state.data.names}
+            poolSize={state.data.names.length}
+            serverOffset={state.data.serverOffset}
+          />
+          {draw?.winner && wheel.ready && (
+            <div className="winner-announcement" role="status">
+              <span className="section-kicker">PICKED NAME</span>
+              <h3>{draw.winner.name}</h3>
+            </div>
+          )}
+        </section>
+        <aside className="raffle-controls">
+          <section className="panel">
+            <div className="panel-heading">
+              <h2>Names on the wheel</h2>
+            </div>
+            <div className="raffle-control-content">
+              <label>
+                Separate names by
+                <select
+                  value={form.separator}
+                  disabled={locked}
+                  onChange={(e) => edit({ separator: e.target.value as 'lines' | 'spaces' })}
+                >
+                  <option value="lines">Commas or new lines (full names)</option>
+                  <option value="spaces">Spaces (single-word names)</option>
+                </select>
+              </label>
+              <label>
+                Paste names
+                <textarea
+                  rows={9}
+                  maxLength={65000}
+                  placeholder={
+                    form.separator === 'spaces'
+                      ? 'Ana Ben Carla'
+                      : 'Ana Santos, Ben Cruz\nCarla Reyes'
+                  }
+                  value={form.text}
+                  disabled={locked}
+                  onChange={(e) => edit({ text: e.target.value })}
+                  aria-describedby="picker-name-help"
+                />
+              </label>
+              <p className="muted" id="picker-name-help">
+                {parsed.length} unique names · Up to 500 names, 120 characters each. Duplicates and
+                empty entries are removed.
+              </p>
+              <label className="checkbox-label">
+                <input
+                  type="checkbox"
+                  checked={form.removePicked}
+                  disabled={locked}
+                  onChange={(e) => edit({ removePicked: e.target.checked })}
+                />
+                Remove picked names from future spins
+              </label>
+              {form.text.trim() && !valid.success && (
+                <p role="alert" className="form-error">
+                  Enter 1–500 names, with no more than 120 characters per name.
+                </p>
+              )}
+              <Button
+                variant="outline"
+                disabled={locked || !valid.success}
+                onClick={() => void save()}
+              >
+                Save list &amp; reset picks
+              </Button>
+              {draft && (
+                <>
+                  <p className="notice">
+                    Save your changes before picking. Saving starts a new round; previous picks stay
+                    in history.
+                  </p>
+                  <Button variant="ghost" disabled={locked} onClick={() => setDraft(null)}>
+                    Discard changes
+                  </Button>
+                </>
+              )}
+              {notice && (
+                <p role="status" className="notice">
+                  {notice}
+                </p>
+              )}
+              <div className="raffle-pool-number">
+                <strong>{state.data.names.length}</strong>
+                <span>names available for the next pick</span>
+              </div>
+              <p className="muted">{spinDuration}-second spin · Uses only this list.</p>
+              {!active && <p className="notice">Activate this event to start picking names.</p>}
+              <Button
+                className="spin-button"
+                disabled={
+                  pending ||
+                  spinning ||
+                  !active ||
+                  (!retrying && (!!draft || !state.data.names.length))
+                }
+                onClick={() => void pick()}
+              >
+                {pending
+                  ? 'Saving…'
+                  : spinning
+                    ? 'Picking a name…'
+                    : retrying
+                      ? 'Retry saved pick'
+                      : 'Pick a name'}
+              </Button>
+              {error && (
+                <p className="form-error" role="alert">
+                  {error}
+                </p>
+              )}
+            </div>
+          </section>
+        </aside>
+      </div>
+      <section className="panel picker-history">
+        <div className="panel-heading">
+          <h2>Pick history</h2>
+          <span className="muted">Last 50 picks</span>
+        </div>
+        {state.data.history.length ? (
+          <ol>
+            {state.data.history.map((pick) => (
+              <li key={pick.id}>
+                <strong>{pick.name}</strong>
+                <time dateTime={pick.pickedAt}>
+                  {new Date(pick.pickedAt).toLocaleString('en-PH', { timeZone: 'Asia/Manila' })}
+                </time>
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <p className="muted">Your picked names will appear here.</p>
+        )}
+      </section>
+    </>
+  );
+}

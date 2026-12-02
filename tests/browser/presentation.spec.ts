@@ -182,7 +182,7 @@ test.describe.serial('Phase 4 projector rehearsal', () => {
     await expect(dialog).not.toBeVisible();
     expect(mutations).toEqual([]);
   });
-  test('offline spin never reveals locally; reconnect, confirmation and claim retain one celebration', async ({
+  test('offline spin never reveals locally; late reconnect restores the result without replaying celebration', async ({
     page,
     browser,
   }) => {
@@ -229,6 +229,16 @@ test.describe.serial('Phase 4 projector rehearsal', () => {
         await display.screenshot({ path: `.local/qa/projector-spin-${width}.png`, fullPage: true });
       }
       await display.setViewportSize({ width: 1920, height: 1080 });
+      // A recovery after eight seconds must not replay an old reveal celebration.
+      await expect
+        .poll(
+          async () => {
+            const state = await (await page.request.get(`/api/raffle/${eventId}/state`)).json();
+            return Date.parse(state.serverTime) - Date.parse(state.draw.revealAt);
+          },
+          { timeout: 12000 },
+        )
+        .toBeGreaterThan(8100);
       await display.context().setOffline(false);
       await expect(display.getByRole('heading', { name: winnerName, exact: true })).toBeVisible({
         timeout: 10000,
@@ -236,13 +246,13 @@ test.describe.serial('Phase 4 projector rehearsal', () => {
       await expect(display.locator('.projector-stage')).toHaveAttribute('data-phase', 'revealed');
       await expect(display.locator('.projector-story')).toBeVisible();
       await expect(display.locator('.projector-pool-count')).toBeVisible();
-      await expect(display.locator('.presentation-effects')).toHaveAttribute('data-bursts', '1');
+      expect(await display.locator('.presentation-effects').getAttribute('data-bursts')).toBeNull();
       await display.screenshot({ path: '.local/qa/phase4-revealed.png', fullPage: true });
       expect((await api(page, `/raffle/${eventId}/draws/${draw.id}/confirm`)).status()).toBe(200);
       await expect(display.locator('.projector-stage')).toHaveAttribute('data-phase', 'confirmed');
       expect((await api(page, `/raffle/${eventId}/draws/${draw.id}/claim`)).status()).toBe(200);
       await expect(display.locator('.projector-stage')).toHaveAttribute('data-phase', 'claimed');
-      await expect(display.locator('.presentation-effects')).toHaveAttribute('data-bursts', '1');
+      expect(await display.locator('.presentation-effects').getAttribute('data-bursts')).toBeNull();
       await display.reload();
       await expect(display.getByRole('heading', { name: winnerName, exact: true })).toBeVisible();
       expect(await display.locator('.presentation-effects').getAttribute('data-bursts')).toBeNull();
@@ -344,14 +354,17 @@ test.describe.serial('Phase 4 projector rehearsal', () => {
       const draw = await startDraw(page);
       await expect(display.locator('.projector-stage')).toHaveAttribute('data-phase', 'spinning');
       const canvas = display.locator('.wheel-face'),
-        before = await canvas.evaluate((el) => (el as HTMLCanvasElement).toDataURL());
+        before = await canvas.evaluate((el) => (el as HTMLElement).style.transform);
       await expect
         .poll(async () => {
           const state = await (await page.request.get(`/api/raffle/${eventId}/state`)).json();
           return Date.parse(state.serverTime) - Date.parse(state.draw.startsAt);
         })
         .toBeGreaterThan(1000);
-      expect(await canvas.evaluate((el) => (el as HTMLCanvasElement).toDataURL())).toBe(before);
+      // Raster resolution can change as the projector camera resizes; reduced motion
+      // must preserve the wheel's actual orientation throughout the pending spin.
+      expect(before).toBe('rotate(0rad)');
+      expect(await canvas.evaluate((el) => (el as HTMLElement).style.transform)).toBe(before);
       await reveal(page, draw.id);
       await expect(display.getByRole('heading', { name: longName, exact: true })).toBeVisible();
       expect(await display.locator('.presentation-effects').getAttribute('data-bursts')).toBeNull();
@@ -369,6 +382,137 @@ test.describe.serial('Phase 4 projector rehearsal', () => {
       await display.screenshot({ path: '.local/qa/phase4-long-name.png', fullPage: true });
       expect((await api(page, `/raffle/${eventId}/draws/${draw.id}/confirm`)).status()).toBe(200);
       expect((await api(page, `/raffle/${eventId}/draws/${draw.id}/claim`)).status()).toBe(200);
+    } finally {
+      await display.close();
+    }
+  });
+  test('arrivals during spinning and reveal show a private-safe toast and enter future draws only', async ({
+    page,
+    browser,
+  }) => {
+    await login(page);
+    const current = (await (await page.request.get('/api/events')).json()).items.find(
+      (item: { id: string }) => item.id === eventId,
+    );
+    expect(
+      (
+        await api(
+          page,
+          `/events/${eventId}`,
+          { ...current, registrationOpen: true, selfServiceEnabled: true },
+          'PUT',
+        )
+      ).status(),
+    ).toBe(200);
+    const display = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
+    try {
+      await display.goto(`${new URL(page.url()).origin}/display/${code}`);
+      await expect(display.locator('.projector-stage')).toBeVisible();
+      const toast = display.locator('.projector-attendance-toast');
+      await expect(toast).toHaveCount(0);
+      const draw = await startDraw(page);
+      await expect(display.locator('.projector-stage')).toHaveAttribute('data-phase', 'spinning');
+      const frozen = (await (await display.request.get(`/api/public/events/${code}/raffle`)).json())
+          .draw,
+        csrf = (await (await page.request.get('/api/auth/csrf')).json()).csrfToken,
+        adminRegistration = {
+          requestId: randomUUID(),
+          name: 'Late Admin Guest',
+          department: 'People & Culture',
+        };
+      expect(
+        (
+          await page.request.post(`/api/attendance/${eventId}/register`, {
+            headers: { 'X-CSRF-Token': csrf },
+            multipart: adminRegistration,
+          })
+        ).status(),
+      ).toBe(201);
+      await expect(toast.getByText('A guest just checked in', { exact: true })).toBeVisible();
+      const publicCsrf = (await (await display.request.get('/api/auth/csrf')).json()).csrfToken,
+        photo = await sharp({
+          create: { width: 40, height: 40, channels: 3, background: '#d4b479' },
+        })
+          .jpeg()
+          .toBuffer();
+      expect(
+        (
+          await display.request.post(`/api/public/attendance/${code}/register`, {
+            headers: { 'X-CSRF-Token': publicCsrf },
+            multipart: {
+              requestId: randomUUID(),
+              name: 'Late Self Guest',
+              department: 'People & Culture',
+              photo: { name: 'selfie.jpg', mimeType: 'image/jpeg', buffer: photo },
+            },
+          })
+        ).status(),
+      ).toBe(201);
+      await expect(toast.getByText('2 guests just checked in', { exact: true })).toBeVisible();
+      await expect(toast).not.toContainText('Late Admin Guest');
+      await expect(toast).not.toContainText('Late Self Guest');
+      const saved = (await (await display.request.get(`/api/public/events/${code}/raffle`)).json())
+        .draw;
+      expect(saved.id).toBe(draw.id);
+      expect(saved.poolSize).toBe(frozen.poolSize);
+      expect(saved.wheelNames).toEqual(frozen.wheelNames);
+      expect(saved.targetSegment).toBe(frozen.targetSegment);
+      expect(
+        (
+          await page.request.post(`/api/attendance/${eventId}/register`, {
+            headers: { 'X-CSRF-Token': csrf },
+            multipart: adminRegistration,
+          })
+        ).status(),
+      ).toBe(200);
+      await expect(toast.getByText('2 guests just checked in', { exact: true })).toBeVisible();
+      await display.screenshot({
+        path: '.local/qa/projector-attendance-toast.png',
+        fullPage: true,
+      });
+      await expect(toast).toHaveCount(0, { timeout: 7000 });
+      await reveal(page, draw.id);
+      await expect(display.locator('.projector-stage')).toHaveAttribute('data-phase', 'revealed');
+      await display.emulateMedia({ reducedMotion: 'reduce' });
+      const revealedDraw = (
+        await (await display.request.get(`/api/public/events/${code}/raffle`)).json()
+      ).draw;
+      await display.setViewportSize({ width: 390, height: 844 });
+      expect(
+        (
+          await page.request.post(`/api/attendance/${eventId}/register`, {
+            headers: { 'X-CSRF-Token': csrf },
+            multipart: {
+              requestId: randomUUID(),
+              name: 'After Reveal Guest',
+              department: 'People & Culture',
+            },
+          })
+        ).status(),
+      ).toBe(201);
+      await expect(toast).toBeVisible();
+      await expect(toast).toHaveCSS('animation-name', 'none');
+      const toastBounds = (await toast.boundingBox())!;
+      expect(toastBounds.x).toBeGreaterThanOrEqual(16);
+      expect(toastBounds.x + toastBounds.width).toBeLessThanOrEqual(374);
+      await display.screenshot({
+        path: '.local/qa/projector-attendance-toast-mobile.png',
+        fullPage: true,
+      });
+      const stillFrozen = (
+        await (await display.request.get(`/api/public/events/${code}/raffle`)).json()
+      ).draw;
+      expect(stillFrozen.wheelNames).toEqual(frozen.wheelNames);
+      expect(stillFrozen.winner).toEqual(revealedDraw.winner);
+      expect((await api(page, `/raffle/${eventId}/draws/${draw.id}/confirm`)).status()).toBe(200);
+      const pool = (
+        await (await page.request.get(`/api/raffle/${eventId}/pool?prizeId=${prizeId}`)).json()
+      ).items;
+      for (const name of ['Late Admin Guest', 'Late Self Guest', 'After Reveal Guest'])
+        expect(pool.some((entry: { name: string }) => entry.name === name)).toBe(true);
+      await display.reload();
+      await expect(display.locator('.projector-stage')).toBeVisible();
+      await expect(toast).toHaveCount(0);
     } finally {
       await display.close();
     }

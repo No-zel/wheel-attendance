@@ -4,7 +4,7 @@ import type { RegistrationInput, AttendanceResult } from '@wheel/shared';
 import { HttpError } from '../../middleware/errors.js';
 import { sanitizeImage } from '../../utils/image.js';
 import { audit } from '../../utils/audit.js';
-import { lockEvent, assertNoDraw } from '../events/management.js';
+import { lockEvent } from '../events/management.js';
 import { attendanceRepository } from './repository.js';
 
 const digest = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
@@ -42,7 +42,6 @@ export async function registerAttendance(
       throw new HttpError(409, 'Registration is closed.');
     if (!actor && !event.self_service_enabled)
       throw new HttpError(409, 'Self-registration is disabled. Please see the event team.');
-    await assertNoDraw(tx, eventId);
     const matches = await repository.duplicate(eventId, input);
     if (
       matches.length > 1 ||

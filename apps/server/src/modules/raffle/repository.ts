@@ -149,6 +149,10 @@ export function raffleRepository(db: Knex) {
       return result.rows.map((r: { participant_id: string }) => r.participant_id);
     },
     now: async () => new Date((await db.raw('SELECT clock_timestamp() as now')).rows[0].now),
+    selectPrize: (eventId: string, prizeId: string, at: Date) =>
+      db('events')
+        .where('id', eventId)
+        .update({ preview_prize_id: prizeId, preview_requested_at: at }),
     insertDraw: async (values: Record<string, unknown>) =>
       (await db<DrawRow>('raffle_draws').insert(values).returning('*'))[0]!,
     insertEntries: async (draw: DrawRow, pool: PoolEntry[]) => {

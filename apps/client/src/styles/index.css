@@ -1049,8 +1049,10 @@ td strong {
 }
 .prize-art {
   display: grid;
+  grid-template-rows: minmax(0, 1fr);
   place-items: center;
   height: 155px;
+  overflow: hidden;
   background: #f4ecdd;
   color: #9f7d43;
   border: 1px solid #e4d8c780;
@@ -2197,8 +2199,11 @@ legend {
   }
 }
 .prize-art img {
+  display: block;
   width: 100%;
   height: 100%;
+  min-width: 0;
+  min-height: 0;
   object-fit: contain;
   padding: 15px;
 }
@@ -2250,8 +2255,32 @@ legend {
 }
 .wheel-canvas-wrap {
   position: relative;
+  isolation: isolate;
   width: min(100%, 520px);
   margin: 10px auto;
+}
+.wheel-canvas-wrap::before {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  left: 0;
+  width: 100%;
+  aspect-ratio: 1;
+  clip-path: circle(45% at 50% 50%);
+  background: radial-gradient(ellipse at 50% 35%, #fff1b880 0%, #f6c96838 45%, transparent 75%);
+  opacity: 0;
+  transition: opacity 250ms ease;
+  pointer-events: none;
+}
+.wheel-canvas-wrap:has(> .wheel-face[data-motion='spinning'])::before,
+.wheel-canvas-wrap:has(> .wheel-face[data-motion='settling'])::before {
+  opacity: 0.3;
+}
+@media (prefers-reduced-motion: reduce) {
+  .wheel-canvas-wrap::before {
+    transition: none;
+  }
 }
 .wheel-canvas-wrap canvas {
   display: block;
@@ -2259,10 +2288,13 @@ legend {
   aspect-ratio: 1;
 }
 .wheel-face {
+  position: relative;
+  z-index: 0;
   will-change: transform;
 }
 .wheel-canvas-wrap .wheel-decoration {
   position: absolute;
+  z-index: 2;
   top: 0;
   left: 0;
   pointer-events: none;
@@ -2585,4 +2617,26 @@ legend {
     transition: none !important;
     scroll-behavior: auto !important;
   }
+}
+.picker-history {
+  margin-top: 24px;
+  padding: 24px;
+}
+.picker-history ol {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.picker-history li {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.picker-history time {
+  font-size: 12px;
+  color: var(--muted-foreground);
 }

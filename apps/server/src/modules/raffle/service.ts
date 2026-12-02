@@ -3,7 +3,7 @@ import type { Knex } from 'knex';
 import type { RaffleDraw, RaffleState } from '@wheel/shared';
 import { HttpError } from '../../middleware/errors.js';
 import { audit } from '../../utils/audit.js';
-import { lockEvent, assertNoDraw } from '../events/management.js';
+import { lockEvent, assertNoDraw, assertEditable } from '../events/management.js';
 import { prizesRepository, type PrizeRow } from '../prizes/repository.js';
 import { raffleRepository, type DrawRow } from './repository.js';
 import { eventRepository, type EventRow } from '../events/repository.js';
@@ -68,17 +68,7 @@ export function raffleService(db: Knex, notify: Notify) {
     return changed;
   }
   async function state(eventId: string): Promise<RaffleState> {
-    await revealDue(eventId);
-    return db.transaction(async (tx) => {
-      await tx.raw('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
-      const reader = raffleRepository(tx),
-        draw = await reader.latest(eventId),
-        now = await reader.now();
-      return {
-        serverTime: now.toISOString(),
-        draw: draw ? await serialize(draw, now, reader) : null,
-      };
-    });
+    return readState(eventId, false);
   }
   async function buildDraw(
     tx: Knex,
@@ -131,6 +121,7 @@ export function raffleService(db: Knex, notify: Notify) {
     });
     await r.insertEntries(draw, pool);
     await r.selectWinner(draw, winner.participantId);
+    await r.selectPrize(event.id, prize.id, now);
     // Chosen identity is deliberately absent from audit details until the recorded reveal.
     await audit(tx, actor, event.id, 'raffle.started', 'raffle_draw', draw.id, {
       prizeId: prize.id,
@@ -292,31 +283,54 @@ export function raffleService(db: Knex, notify: Notify) {
       return { items: await r.pool(event, prize.allow_previous_winners) };
     });
   }
-  async function publicState(eventId: string) {
+  async function selectPrize(eventId: string, actor: string, prizeId: string) {
+    await revealDue(eventId);
+    await db.transaction(async (tx) => {
+      const event = await lockEvent(tx, eventId);
+      assertEditable(event);
+      await assertNoDraw(tx, eventId);
+      const prize = await prizesRepository(tx).lock(tx, prizeId, eventId);
+      if (!prize || prize.status !== 'active' || prize.awarded_quantity >= prize.quantity)
+        throw new HttpError(409, 'Choose an active prize with available units.');
+      const reader = raffleRepository(tx);
+      await reader.selectPrize(eventId, prizeId, await reader.now());
+      await audit(tx, actor, eventId, 'raffle.prize-selected', 'prize', prizeId);
+    });
+    notify(eventId, 'raffle:selection-updated');
+    return state(eventId);
+  }
+  async function readState(eventId: string, publicOnly: boolean): Promise<RaffleState> {
     await revealDue(eventId);
     return db.transaction(async (tx) => {
       await tx.raw('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
       const reader = raffleRepository(tx),
         event = await eventRepository(tx).byId(eventId);
-      if (!event || event.status !== 'active')
+      if (!event || (publicOnly && event.status !== 'active'))
         throw new HttpError(404, 'This event is unavailable.');
       const row = await reader.latest(eventId),
-        now = await reader.now();
-      if (row) {
+        now = await reader.now(),
+        live = row && ['spinning', 'revealed'].includes(row.status),
+        requested =
+          event.preview_requested_at && (!row || event.preview_requested_at > row.starts_at);
+      // A preview may replace a resolved result on screen, never a live draw or its history.
+      if (row && row.status !== 'redrawn' && (live || !requested)) {
         const draw = await serialize(row, now, reader);
         return {
           serverTime: now.toISOString(),
-          draw: { ...draw, redrawReason: null, previousDrawId: null },
+          selectedPrizeId: row.prize_id,
+          draw: publicOnly ? { ...draw, redrawReason: null, previousDrawId: null } : draw,
         };
       }
-      const prize = (await prizesRepository(tx).list(eventId)).find(
-          (p) => p.status === 'active' && p.quantity > p.awarded_quantity,
+      const available = (await prizesRepository(tx).list(eventId)).filter(
+          (prize) => prize.status === 'active' && prize.quantity > prize.awarded_quantity,
         ),
+        prize = available.find((item) => item.id === event.preview_prize_id) ?? available[0],
         wheelNames = (await reader.pool(event, prize?.allow_previous_winners ?? false)).map(
           (entry) => entry.name,
         );
       return {
         serverTime: now.toISOString(),
+        selectedPrizeId: prize?.id ?? null,
         draw: null,
         waiting: {
           eligibleCount: wheelNames.length,
@@ -327,7 +341,7 @@ export function raffleService(db: Knex, notify: Notify) {
                 description: prize.description,
                 category: prize.category,
                 imageUrl: prize.image_data
-                  ? `/api/public/events/${event.code}/prizes/${prize.id}/image`
+                  ? `/api/public/events/${event.code}/prizes/${prize.id}/image?v=${prize.version}`
                   : null,
               }
             : null,
@@ -335,5 +349,19 @@ export function raffleService(db: Knex, notify: Notify) {
       };
     });
   }
-  return { state, publicState, pool, draw, confirm, claim, history, snapshot, revealDue };
+  async function publicState(eventId: string) {
+    return readState(eventId, true);
+  }
+  return {
+    state,
+    publicState,
+    selectPrize,
+    pool,
+    draw,
+    confirm,
+    claim,
+    history,
+    snapshot,
+    revealDue,
+  };
 }

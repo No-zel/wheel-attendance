@@ -1,12 +1,17 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { requireRoles } from '../../middleware/security.js';
+import { raffleSelectionSchema } from '@wheel/shared';
 import type { raffleService } from './service.js';
 export function raffleRoutes(raffle: ReturnType<typeof raffleService>) {
   const router = Router();
   router.use(requireRoles('admin', 'raffle_operator'));
   router.get('/:eventId/state', async (req, res) => {
     res.json(await raffle.state(z.uuid().parse(req.params.eventId)));
+  });
+  router.post('/:eventId/selection', async (req, res) => {
+    const { prizeId } = raffleSelectionSchema.parse(req.body);
+    res.json(await raffle.selectPrize(z.uuid().parse(req.params.eventId), req.user!.id, prizeId));
   });
   router.get('/:eventId/pool', async (req, res) => {
     res.json(

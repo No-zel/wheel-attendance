@@ -1,4 +1,23 @@
 import type { RaffleDraw } from '@wheel/shared';
+export const pendingWheelSpeed = 2 * Math.PI;
+export const wheelSettleMs = 900;
+
+export function winnerSettle(from: number, target: number) {
+  const tau = 2 * Math.PI;
+  let distance = (((target - from) % tau) + tau) % tau;
+  // Enough runway to preserve forward motion while braking to the verified winner.
+  if (distance < (pendingWheelSpeed * (wheelSettleMs / 1000)) / 3) distance += tau;
+  return from + distance;
+}
+
+export function settleRotation(from: number, to: number, progress: number) {
+  const amount = Math.max(0, Math.min(1, progress));
+  return (
+    from +
+    (to - from) * (3 * amount ** 2 - 2 * amount ** 3) +
+    pendingWheelSpeed * (wheelSettleMs / 1000) * amount * (1 - amount) ** 2
+  );
+}
 export function wheelMotion(
   draw: RaffleDraw,
   now: number,
@@ -15,9 +34,12 @@ export function wheelMotion(
       (2 * Math.PI));
   return {
     progress,
-    rotation: target * (1 - Math.pow(1 - progress, 4)),
+    // Never come to rest on an unrelated name while waiting for a verified reveal.
+    rotation:
+      target * (1 - Math.pow(1 - progress, 4)) +
+      (Math.max(0, now - start) / 1000) * pendingWheelSpeed,
     target,
     step,
-    spinning: draw.status === 'spinning' && now >= start && now < end,
+    spinning: draw.status === 'spinning' && now >= start,
   };
 }
