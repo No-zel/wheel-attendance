@@ -73,10 +73,12 @@ export function bingoService(db: Knex) {
           const available = Array.from({ length: 75 }, (_, i) => i + 1).filter((n) => !used.has(n));
           if (!available.length)
             throw new HttpError(409, 'All 75 numbers have been called. Start a new round.');
+          if (input.number !== undefined && used.has(input.number))
+            throw new HttpError(409, 'This number has already been called.');
           await repo.addCall({
             id: randomUUID(),
             round_id: round.id,
-            number: available[randomInt(available.length)]!,
+            number: input.number ?? available[randomInt(available.length)]!,
             ordinal: calls.length + 1,
           });
         } else {

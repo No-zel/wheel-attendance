@@ -3,6 +3,7 @@ import type { Knex } from 'knex';
 export interface PickerListRow {
   event_id: string;
   list_id: string;
+  title: string;
   names: string[];
   remove_picked: boolean;
   version: number;

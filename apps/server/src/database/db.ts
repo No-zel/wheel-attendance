@@ -7,6 +7,8 @@ import * as preview from './migrations/005_prize_preview.js';
 import * as namePicker from './migrations/006_name_picker.js';
 import * as bingo from './migrations/007_bingo.js';
 import * as bingoPrizes from './migrations/008_bingo_prizes.js';
+import * as namePickerTitle from './migrations/009_name_picker_title.js';
+import * as judging from './migrations/010_judging.js';
 export function createDb(url: string): Knex {
   return knex({
     client: 'pg',
@@ -27,6 +29,8 @@ export const migrationConfig = {
       '006_name_picker',
       '007_bingo',
       '008_bingo_prizes',
+      '009_name_picker_title',
+      '010_judging',
     ],
     getMigrationName: (name: string) => name,
     getMigration: async (name: string) =>
@@ -44,6 +48,10 @@ export const migrationConfig = {
                   ? namePicker
                   : name === '007_bingo'
                     ? bingo
-                    : bingoPrizes,
+                    : name === '008_bingo_prizes'
+                      ? bingoPrizes
+                      : name === '009_name_picker_title'
+                        ? namePickerTitle
+                        : judging,
   },
 };

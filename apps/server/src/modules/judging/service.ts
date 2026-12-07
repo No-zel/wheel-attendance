@@ -1,0 +1,191 @@
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import type { Knex } from 'knex';
+import {
+  judgingResults,
+  judgingBallotSchema,
+  type JudgeState,
+  type JudgingBallot,
+  type JudgingSetup,
+  type JudgingState,
+  type JudgingPublicState,
+} from '@wheel/shared';
+import { HttpError } from '../../middleware/errors.js';
+import { audit } from '../../utils/audit.js';
+import { eventRepository } from '../events/repository.js';
+import { judgingRepository } from './repository.js';
+
+export interface JudgeAccess {
+  eventId: string;
+  judgeId: string;
+  hash: string;
+}
+const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
+export function judgingService(db: Knex) {
+  async function locked<T>(eventId: string, run: (tx: Knex) => Promise<T>) {
+    return db.transaction(async (tx) => {
+      const event = await judgingRepository(tx).lock(eventId);
+      if (!event || event.status !== 'active') throw new HttpError(409, 'Select an active event.');
+      return run(tx);
+    });
+  }
+  async function state(eventId: string): Promise<JudgingState | null> {
+    return db.transaction(
+      async (tx) => {
+        const repo = judgingRepository(tx),
+          contest = await repo.contest(eventId);
+        if (!contest) return null;
+        const judges = await repo.judges(eventId),
+          ballots = await repo.ballots(eventId);
+        return {
+          title: contest.setup.title,
+          status: contest.status,
+          contestants: contest.setup.contestants,
+          criteria: contest.setup.criteria,
+          judges: judges.map((j) => ({
+            id: j.id,
+            name: j.name,
+            submitted: ballots.filter((b) => b.judge_id === j.id).length,
+          })),
+          results: ['closed', 'published'].includes(contest.status)
+            ? judgingResults(contest.setup, ballots, judges.length)
+            : [],
+        };
+      },
+      { isolationLevel: 'repeatable read', readOnly: true },
+    );
+  }
+  async function verify(tx: Knex, access?: JudgeAccess) {
+    if (!access) throw new HttpError(401, 'Scan your private judge QR code to continue.');
+    const judge = await judgingRepository(tx).judge(access.eventId, access.judgeId);
+    const event = await eventRepository(tx).byId(access.eventId);
+    if (!judge || judge.credential_hash !== access.hash || event?.status !== 'active')
+      throw new HttpError(401, 'This judge link is no longer available.');
+    return judge;
+  }
+  return {
+    state,
+    async create(eventId: string, actor: string, setup: JudgingSetup) {
+      return locked(eventId, async (tx) => {
+        const repo = judgingRepository(tx);
+        if (await repo.contest(eventId))
+          throw new HttpError(409, 'This event already has a contest.');
+        await repo.create(eventId, setup);
+        for (const name of setup.judges) {
+          await repo.addJudge({
+            id: randomUUID(),
+            event_id: eventId,
+            name,
+            credential_hash: hashToken(randomBytes(32).toString('hex')),
+          });
+        }
+        await audit(tx, actor, eventId, 'judging.created', 'event', eventId);
+      });
+    },
+    async invite(eventId: string, judgeId: string, actor: string) {
+      return locked(eventId, async (tx) => {
+        const repo = judgingRepository(tx),
+          contest = await repo.contest(eventId);
+        if (
+          !contest ||
+          !['draft', 'open'].includes(contest.status) ||
+          !(await repo.judge(eventId, judgeId))
+        )
+          throw new HttpError(409, 'Judge invitations are unavailable.');
+        const token = randomBytes(32).toString('hex');
+        await repo.rotate(eventId, judgeId, hashToken(token));
+        await audit(tx, actor, eventId, 'judging.invitation_rotated', 'judge', judgeId);
+        return { token };
+      });
+    },
+    async transition(eventId: string, actor: string, action: 'open' | 'close' | 'publish') {
+      return locked(eventId, async (tx) => {
+        const repo = judgingRepository(tx),
+          contest = await repo.contest(eventId);
+        const expected = { open: 'draft', close: 'open', publish: 'closed' };
+        if (!contest || contest.status !== expected[action])
+          throw new HttpError(409, 'Contest status changed. Refresh and try again.');
+        if (action === 'close') {
+          const judges = await repo.judges(eventId),
+            ballots = await repo.ballots(eventId);
+          if (ballots.length !== judges.length * contest.setup.contestants.length)
+            throw new HttpError(
+              409,
+              'Every judge must submit every contestant scorecard before closing.',
+            );
+        }
+        await repo.status(
+          eventId,
+          { open: 'open', close: 'closed', publish: 'published' }[action] as
+            'open' | 'closed' | 'published',
+        );
+        await audit(tx, actor, eventId, `judging.${action}`, 'event', eventId);
+      });
+    },
+    async exchange(token: string): Promise<JudgeAccess> {
+      const hash = hashToken(token),
+        judge = await judgingRepository(db).credential(hash);
+      if (!judge)
+        throw new HttpError(401, 'Invalid judge invitation. Ask the organizer for a new QR code.');
+      const access = { eventId: judge.event_id, judgeId: judge.id, hash };
+      await verify(db, access);
+      return access;
+    },
+    async judgeState(access?: JudgeAccess): Promise<JudgeState> {
+      return db.transaction(
+        async (tx) => {
+          const judge = await verify(tx, access),
+            repo = judgingRepository(tx),
+            contest = (await repo.contest(judge.event_id))!;
+          return {
+            title: contest.setup.title,
+            status: contest.status,
+            name: judge.name,
+            contestants: contest.setup.contestants,
+            criteria: contest.setup.criteria,
+            ballots: (await repo.ballots(judge.event_id))
+              .filter((b) => b.judge_id === judge.id)
+              .map((b) => ({ contestant: b.contestant, scores: b.scores })),
+          };
+        },
+        { isolationLevel: 'repeatable read', readOnly: true },
+      );
+    },
+    async submit(access: JudgeAccess | undefined, ballot: JudgingBallot) {
+      if (!access) throw new HttpError(401, 'Scan your judge QR code.');
+      ballot = judgingBallotSchema.parse(ballot);
+      return locked(access.eventId, async (tx) => {
+        const judge = await verify(tx, access),
+          repo = judgingRepository(tx),
+          contest = (await repo.contest(access.eventId))!;
+        const existing = (await repo.ballots(access.eventId)).find(
+          (b) => b.judge_id === judge.id && b.contestant === ballot.contestant,
+        );
+        if (existing) {
+          if (JSON.stringify(existing.scores) === JSON.stringify(ballot.scores)) return;
+          throw new HttpError(409, 'This scorecard has already been submitted and is locked.');
+        }
+        if (contest.status !== 'open') throw new HttpError(409, 'Judging is not open.');
+        if (
+          !contest.setup.contestants[ballot.contestant] ||
+          ballot.scores.length !== contest.setup.criteria.length
+        )
+          throw new HttpError(400, 'Complete all criteria for a valid contestant.');
+        await repo.submit(access.eventId, judge.id, ballot);
+        await audit(tx, null, access.eventId, 'judging.score_submitted', 'judge', judge.id, {
+          contestant: ballot.contestant,
+        });
+      });
+    },
+    async publicState(code: string): Promise<JudgingPublicState> {
+      const event = await eventRepository(db).byCode(code);
+      if (!event) throw new HttpError(404, 'This event is unavailable.');
+      const current = await state(event.id);
+      if (!current) throw new HttpError(404, 'No dance contest is configured.');
+      return {
+        title: current.title,
+        status: current.status,
+        results: current.status === 'published' ? current.results : [],
+      };
+    },
+  };
+}

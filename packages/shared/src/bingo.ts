@@ -14,7 +14,13 @@ export const bingoPatternSchema = z
 const command = { requestId: z.uuid(), version: z.number().int().min(0) };
 export const bingoCommandSchema = z.discriminatedUnion('type', [
   z.object({ ...command, type: z.literal('round'), pattern: bingoPatternSchema }).strict(),
-  z.object({ ...command, type: z.literal('call') }).strict(),
+  z
+    .object({
+      ...command,
+      type: z.literal('call'),
+      number: z.number().int().min(1).max(75).optional(),
+    })
+    .strict(),
   z
     .object({
       ...command,

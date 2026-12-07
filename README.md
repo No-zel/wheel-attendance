@@ -16,6 +16,37 @@ snapshots, stock counters and history-protection triggers without resetting reco
 Do not rerun the seed on an existing database.
 Phase 4 requires no new database migration.
 
+## Dance contest judging
+
+Run `npm run db:migrate` for migration 010, then open **Dance Judging** in the
+admin workspace. Select an active event and create a contest with at least two
+contestants, judge names and scoring criteria. Enter criteria as `name | weight`,
+one per line; weights must total 100%. Setup is fixed after creation, with one
+contest per event.
+
+Generate a private QR invitation for each judge and share it with that judge.
+Scanning opens `/judge` directly on their phone, without an administrator login.
+Invitation secrets travel in URL fragments, are cleared from the address bar,
+and are stored only as SHA-256 hashes. Generating another invitation revokes the
+previous link and phone session while preserving submitted scorecards.
+
+Open judging when ready. Judges use horizontal sliders to choose whole-number scores from 1 to 10 for each
+criterion and review before submitting. Each submitted scorecard is final; retries
+are safe and scores survive phone reloads. All judges must score every contestant
+before **Close & calculate results** becomes available. Weighted totals are
+averaged equally across judges for a total out of 10; exact ties share a rank (1, 1, 3).
+Weights are hidden on the phone scorecard. Existing submitted scores are displayed
+on the equivalent ten-point scale while their stored history remains unchanged.
+
+Review results privately, then choose **Publish winners**. **Winner display** opens
+the read-only projector at `/display/judging/:eventCode`, which refreshes every
+three seconds. No scores or contestant rankings are public before publication.
+
+For phones, use the host's LAN address when opening the admin workspace and
+generating invitations; `localhost` links work only on the host itself. Phones
+must reach the same host on the network. Set `APP_ORIGIN` to the exact browser
+origin used for the event and allow the application port through the firewall.
+
 ## Requirements
 
 - Node.js 22.12+ (tested on Node 24), npm 11, PostgreSQL 17.

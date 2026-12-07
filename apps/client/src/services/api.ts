@@ -43,6 +43,6 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
       response.status,
     );
   }
-  if (body.csrfToken) csrfToken = body.csrfToken;
+  if (body?.csrfToken) csrfToken = body.csrfToken;
   return body as T;
 }

@@ -1,7 +1,14 @@
 import { useEffect, useRef } from 'react';
 import type { RaffleDraw } from '@wheel/shared';
-import { settleRotation, wheelMotion, wheelSettleMs, winnerSettle } from './wheelMotion';
+import {
+  settleRotation,
+  wheelMotion,
+  wheelSettleMs,
+  winnerHoldMs,
+  winnerSettle,
+} from './wheelMotion';
 const tau = Math.PI * 2;
+const wheelLogo = new URL('../../components/logo.png', import.meta.url).href;
 const emptyNames: string[] = [];
 export function WheelCanvas({
   draw,
@@ -32,6 +39,7 @@ export function WheelCanvas({
     settleFrom: number;
     settleAt: number | null;
     settleTo: number;
+    landedAt: number | null;
     notified: boolean;
   } | null>(null);
   // Rasterize names and decorations only when the roster, fonts or layout changes.
@@ -41,6 +49,9 @@ export function WheelCanvas({
       overlay = decoration.current;
     if (!el || !overlay) return;
     let disposed = false;
+    const logo = new Image();
+    logo.onload = paint;
+    logo.src = wheelLogo;
     function paint() {
       if (!el || !overlay || disposed) return;
       let context = el.getContext('2d');
@@ -110,11 +121,10 @@ export function WheelCanvas({
       context.fill();
       context.lineWidth = 3;
       context.stroke();
-      context.fillStyle = '#561c24';
-      context.font = `600 ${size * 0.028}px Inter, sans-serif`;
-      context.textAlign = 'center';
-      context.textBaseline = 'middle';
-      context.fillText('W', center, center);
+      if (logo.complete && logo.naturalWidth) {
+        const diameter = size * 0.17;
+        context.drawImage(logo, center - diameter / 2, center - diameter / 2, diameter, diameter);
+      }
       context.save();
       const pointerTop = size * 0.022,
         pointerTip = size * 0.075,
@@ -188,6 +198,7 @@ export function WheelCanvas({
     paint();
     return () => {
       disposed = true;
+      logo.onload = null;
       resize.disconnect();
       document.fonts.removeEventListener('loadingdone', paint);
     };
@@ -207,6 +218,7 @@ export function WheelCanvas({
         verified = !!draw && draw.status !== 'spinning' && !!draw.winner && now >= end;
       let rotation = draw ? (reduced ? 0 : motion!.rotation) : 0,
         settling = false,
+        holding = false,
         notify = false;
       if (draw && motion) {
         const winnerTarget = verified
@@ -220,6 +232,7 @@ export function WheelCanvas({
             settleFrom: verified ? winnerTarget : rotation,
             settleAt: null,
             settleTo: winnerTarget,
+            landedAt: null,
             notified: false,
           };
         }
@@ -236,8 +249,12 @@ export function WheelCanvas({
           rotation = settleRotation(last.settleFrom, last.settleTo, amount);
           settling = amount < 1;
           if (!settling && !last.notified) {
-            last.notified = true;
-            notify = true;
+            last.landedAt ??= performance.now();
+            holding = performance.now() - last.landedAt < winnerHoldMs;
+            if (!holding) {
+              last.notified = true;
+              notify = true;
+            }
           }
         }
         last.rotation = rotation;
@@ -252,7 +269,7 @@ export function WheelCanvas({
             ? 'settling'
             : 'settled';
       if (notify && draw) onSettled?.(draw.id);
-      if ((draw && !verified) || settling) frame = window.requestAnimationFrame(animate);
+      if ((draw && !verified) || settling || holding) frame = window.requestAnimationFrame(animate);
     }
     animate();
     return () => window.cancelAnimationFrame(frame);

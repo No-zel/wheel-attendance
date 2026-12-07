@@ -10,7 +10,7 @@ export function pickerPresentation(state: NamePickerState): RaffleState {
           id: picked.id,
           eventId: '',
           prizeId: '',
-          prize: { name: 'Name Picker', description: '', category: 'A LITTLE CHRISTMAS LUCK' },
+          prize: { name: state.title, description: '', category: 'A LITTLE CHRISTMAS LUCK' },
           status: picked.winner ? 'confirmed' : 'spinning',
           startsAt: picked.startsAt,
           revealAt: picked.revealAt,
@@ -30,7 +30,7 @@ export function pickerPresentation(state: NamePickerState): RaffleState {
     waiting: {
       eligibleCount: state.names.length,
       wheelNames: state.names,
-      prize: { name: 'Name Picker', category: 'JUST FOR FUN', description: '', imageUrl: null },
+      prize: { name: state.title, category: 'JUST FOR FUN', description: '', imageUrl: null },
     },
   };
 }

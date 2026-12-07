@@ -76,7 +76,7 @@ test.describe.serial('Phase 4 projector rehearsal', () => {
       description: 'An evening together',
       theme: 'christmas',
       presentOnly: false,
-      spinDurationMs: 6000,
+      spinDurationMs: 5000,
     });
     expect(created.status()).toBe(201);
     eventId = (await created.json()).event.id;

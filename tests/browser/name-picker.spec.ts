@@ -31,7 +31,7 @@ test('admin pasted names drive a separate projector wheel, persist, and reveal t
       venue: '',
       description: '',
       startsAt: '2027-03-10T18:00:00+08:00',
-      spinDurationMs: 3000,
+      spinDurationMs: 5000,
     });
   expect(created.status()).toBe(201);
   const eventId = (await created.json()).event.id;
@@ -40,12 +40,20 @@ test('admin pasted names drive a separate projector wheel, persist, and reveal t
   await page.goto('/admin/name-picker');
   await expect(page).toHaveURL(/\/admin\/name-picker$/);
   await page
+    .getByRole('textbox', { name: 'Display title', exact: true })
+    .fill('Holiday Lucky Names');
+  await page
     .getByRole('textbox', { name: 'Paste names', exact: true })
     .fill('Ana Santos, Ben Cruz\nCarla Reyes, ana santos, ,');
   await expect(page.getByText('3 unique names', { exact: false })).toBeVisible();
+  await expect(page.getByRole('checkbox', { name: 'Remove name after winning' })).toBeChecked();
   await page.getByRole('button', { name: 'Save list & reset picks' }).click();
   await expect(page.getByRole('button', { name: 'Pick a name', exact: true })).toBeEnabled();
   await page.reload();
+  await expect(page.getByRole('textbox', { name: 'Display title', exact: true })).toHaveValue(
+    'Holiday Lucky Names',
+  );
+  await expect(page.locator('.wheel-stage h2')).toHaveText('Holiday Lucky Names');
   await expect(page.getByRole('textbox', { name: 'Paste names', exact: true })).toHaveValue(
     'Ana Santos\nBen Cruz\nCarla Reyes',
   );
@@ -63,8 +71,8 @@ test('admin pasted names drive a separate projector wheel, persist, and reveal t
     });
     await captureWheelNames(display);
     await display.goto(`${new URL(page.url()).origin}/display/name-picker/${code}`);
-    await expect(display.locator('.projector-prize h2')).toHaveText('Name Picker');
-    await expect(display.locator('.projector-pool-count')).toContainText('3 names on the wheel');
+    await expect(display.locator('.projector-prize h2')).toHaveText('Holiday Lucky Names');
+    await expect(display.locator('.projector-pool-count')).toContainText('3 Total Entries');
     await expectWheelName(display, 'Ana Santos');
     await page.getByRole('button', { name: 'Pick a name', exact: true }).click();
     await expect(display.locator('.projector-stage')).toHaveAttribute('data-phase', 'spinning');
@@ -79,7 +87,10 @@ test('admin pasted names drive a separate projector wheel, persist, and reveal t
     await expectCachedWheelSpin(display);
     await display.screenshot({ path: '.local/qa/wheel-spinning-glow.png' });
     holdReveal = false;
-    await expect(display.locator('.projector-winner h3')).toHaveText(name);
+    // Allow the longer landing and winner hold after the delayed reveal arrives.
+    await expect(display.locator('.projector-winner h3')).toHaveText(name, { timeout: 10000 });
+    await expect(display.locator('.projector-department')).toHaveCount(0);
+    await expect(display.locator('.projector-prize h2')).toHaveText('Holiday Lucky Names');
     await expectWheelWinner(page, name);
     await expectWheelWinner(display, name);
     await expectWheelLandedAtAnnouncement(display, name);
@@ -95,12 +106,28 @@ test('admin pasted names drive a separate projector wheel, persist, and reveal t
     await page
       .getByRole('textbox', { name: 'Paste names', exact: true })
       .fill('Diego Ella Finn Diego');
+    await page.getByRole('checkbox', { name: 'Remove name after winning' }).uncheck();
     await expect(page.getByRole('button', { name: 'Pick a name', exact: true })).toBeDisabled();
     await page.getByRole('button', { name: 'Save list & reset picks' }).click();
     await expect(display.locator('.projector-stage')).toHaveAttribute('data-phase', 'waiting');
-    await expect(display.locator('.projector-pool-count')).toContainText('3 names on the wheel');
+    await expect(display.locator('.projector-pool-count')).toContainText('3 Total Entries');
     await expectWheelName(display, 'Diego');
     await expect(page.locator('.picker-history')).toContainText(name);
+    await page.reload();
+    await expect(
+      page.getByRole('checkbox', { name: 'Remove name after winning' }),
+    ).not.toBeChecked();
+    await page.getByRole('button', { name: 'Pick a name', exact: true }).click();
+    await expect(page.locator('.winner-announcement h3')).toBeVisible({ timeout: 10000 });
+    const retainedWinner = await page.locator('.winner-announcement h3').innerText();
+    await expect(display.locator('.projector-winner h3')).toHaveText(retainedWinner, {
+      timeout: 10000,
+    });
+    await expect(page.locator('.raffle-pool-number strong')).toHaveText('3');
+    await expect(page.getByRole('button', { name: 'Pick a name', exact: true })).toBeEnabled();
+    const retainedState = await (await page.request.get(`/api/name-picker/${eventId}`)).json();
+    expect(retainedState.names).toContain(retainedWinner);
+    expect(retainedState.names).toHaveLength(3);
     expect((await (await page.request.get(`/api/raffle/${eventId}/state`)).json()).draw).toBeNull();
     await page.setViewportSize({ width: 390, height: 844 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(

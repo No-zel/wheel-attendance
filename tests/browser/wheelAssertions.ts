@@ -9,15 +9,23 @@ export async function captureWheelNames(page: Page) {
     Object.defineProperty(window, 'wheelPaintedNames', { value: painted });
     Object.defineProperty(window, 'wheelPaintedAngles', { value: angles });
     Object.defineProperty(window, 'wheelPaintStats', { value: stats });
-    const announcements: { name: string; aligned: boolean; motion: string | undefined }[] = [];
+    const announcements: {
+      name: string;
+      aligned: boolean;
+      motion: string | undefined;
+      heldMs: number;
+    }[] = [];
+    let landedAt: number | null = null;
     Object.defineProperty(window, 'wheelAnnouncements', { value: announcements });
     new MutationObserver(() => {
+      const face = document.querySelector<HTMLCanvasElement>('.wheel-face');
+      if (face?.dataset.motion === 'settled') landedAt ??= performance.now();
+      else landedAt = null;
       const name = document.querySelector(
         '.winner-announcement h3, .projector-winner h3',
       )?.textContent;
       if (!name || announcements.some((item) => item.name === name)) return;
-      const angle = angles.get(name),
-        face = document.querySelector<HTMLCanvasElement>('.wheel-face');
+      const angle = angles.get(name);
       if (angle === undefined || !face) return;
       const matrix = new DOMMatrixReadOnly(getComputedStyle(face).transform),
         difference = angle + Math.atan2(matrix.b, matrix.a) + Math.PI / 2;
@@ -25,8 +33,14 @@ export async function captureWheelNames(page: Page) {
         name,
         aligned: Math.abs(Math.atan2(Math.sin(difference), Math.cos(difference))) < 0.01,
         motion: face.dataset.motion,
+        heldMs: landedAt === null ? 0 : performance.now() - landedAt,
       });
-    }).observe(document, { childList: true, subtree: true });
+    }).observe(document, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['data-motion'],
+    });
     CanvasRenderingContext2D.prototype.fillText = function (...args) {
       painted.add(args[0]);
       stats.texts++;
@@ -50,7 +64,15 @@ export async function expectWheelLandedAtAnnouncement(page: Page, name: string) 
         name,
       ),
     )
-    .toEqual({ name, aligned: true, motion: 'settled' });
+    .toMatchObject({ name, aligned: true, motion: 'settled' });
+  const heldMs = await page.evaluate(
+    (value) =>
+      (
+        window as unknown as { wheelAnnouncements: { name: string; heldMs: number }[] }
+      ).wheelAnnouncements.find((item) => item.name === value)!.heldMs,
+    name,
+  );
+  expect(heldMs).toBeGreaterThanOrEqual(2450);
 }
 
 export async function expectWheelName(page: Page, name: string) {

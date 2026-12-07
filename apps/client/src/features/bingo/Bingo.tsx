@@ -40,7 +40,15 @@ function Pattern({ pattern, edit }: { pattern: BingoPattern; edit?: (cell: numbe
     </div>
   );
 }
-function BingoBoard({ state }: { state: BingoState }) {
+function BingoBoard({
+  state,
+  onCall,
+  locked,
+}: {
+  state: BingoState;
+  onCall?: (number: number) => void;
+  locked?: boolean;
+}) {
   const latest = state.calls.at(-1),
     called = new Set(state.calls.map((call) => call.number));
   return (
@@ -48,15 +56,28 @@ function BingoBoard({ state }: { state: BingoState }) {
       {'BINGO'.split('').map((letter, row) => (
         <div className="bingo-number-row" key={letter}>
           <strong className={`bingo-letter bingo-letter-${row}`}>{letter}</strong>
-          {Array.from({ length: 15 }, (_, i) => row * 15 + i + 1).map((number) => (
-            <span
-              key={number}
-              aria-label={`${bingoBall(number)}${called.has(number) ? ', called' : ', uncalled'}`}
-              className={`${called.has(number) ? 'called' : ''} ${latest?.number === number ? 'latest' : ''}`}
-            >
-              {number}
-            </span>
-          ))}
+          {Array.from({ length: 15 }, (_, i) => row * 15 + i + 1).map((number) =>
+            onCall ? (
+              <button
+                type="button"
+                key={number}
+                aria-label={`Call ${bingoBall(number)}${called.has(number) ? ', called' : ''}`}
+                disabled={locked || !state.round || called.has(number)}
+                className={`${called.has(number) ? 'called' : ''} ${latest?.number === number ? 'latest' : ''}`}
+                onClick={() => onCall(number)}
+              >
+                {number}
+              </button>
+            ) : (
+              <span
+                key={number}
+                aria-label={`${bingoBall(number)}${called.has(number) ? ', called' : ', uncalled'}`}
+                className={`${called.has(number) ? 'called' : ''} ${latest?.number === number ? 'latest' : ''}`}
+              >
+                {number}
+              </span>
+            ),
+          )}
         </div>
       ))}
     </div>
@@ -123,7 +144,15 @@ function BingoCongratulations({
     </dialog>
   );
 }
-function BingoStage({ state }: { state: BingoState }) {
+function BingoStage({
+  state,
+  onCall,
+  locked,
+}: {
+  state: BingoState;
+  onCall?: (number: number) => void;
+  locked?: boolean;
+}) {
   const recent = state.calls.slice(-6).reverse(),
     latest = recent[0],
     roundWinners = state.winners
@@ -163,7 +192,7 @@ function BingoStage({ state }: { state: BingoState }) {
           onDismiss={() => setDismissed(announcementKey)}
         />
       )}
-      <BingoBoard state={state} />
+      <BingoBoard state={state} onCall={onCall} locked={locked} />
       <section className="bingo-winners">
         <div className="bingo-section-title">
           <Trophy size={20} />
@@ -299,12 +328,19 @@ function BingoAdmin({ eventId, active }: { eventId: string; active: boolean }) {
           <span className="bingo-eyebrow">75-BALL BINGO</span>
           <span>{data.round ? `ROUND ${data.round.number}` : 'READY WHEN YOU ARE'}</span>
         </div>
-        <BingoStage state={data} />
+        <BingoStage
+          state={data}
+          locked={locked}
+          onCall={(number) => void send({ ...base(), type: 'call', number })}
+        />
       </div>
       <aside className="bingo-controls">
         <section className="panel">
           <h2>Draw controls</h2>
           <p>Draws appear on the projector automatically.</p>
+          <p>
+            Drawing in person? Click a number on the board to record it. Called numbers stay marked.
+          </p>
           {!active && <p className="notice">Activate this event to run Bingo.</p>}
           {state.isError && (
             <p role="alert">Connection lost. Showing the last saved state. Reconnecting…</p>

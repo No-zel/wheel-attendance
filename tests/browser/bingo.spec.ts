@@ -34,6 +34,7 @@ test('admin Bingo draws sync to a read-only projector and retain winners across 
     ).status(),
   ).toBe(200);
   await page.goto('/admin/bingo');
+  await expect(page.getByRole('button', { name: 'Call O-75', exact: true })).toBeDisabled();
   await page.getByRole('button', { name: 'Start first round' }).click();
   await expect(page.getByRole('button', { name: 'Draw next number' })).toBeEnabled();
   const display = await browser.newPage({ viewport: { width: 1600, height: 900 } });
@@ -41,8 +42,18 @@ test('admin Bingo draws sync to a read-only projector and retain winners across 
     await display.goto(`${new URL(page.url()).origin}/display/bingo/${code}`);
     await expect(display.getByRole('heading', { name: 'Middle row', exact: true })).toBeVisible();
     await expect(display.getByRole('button', { name: 'Draw next number' })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Draw next number' }).click();
+    await expect(display.locator('.bingo-board button')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Call O-75', exact: true }).click();
     await expect(page.locator('.bingo-latest p')).toHaveText('1 / 75 numbers called');
+    await expect(page.locator('.bingo-ball strong')).toHaveText('75');
+    await expect(
+      page.getByRole('button', { name: 'Call O-75, called', exact: true }),
+    ).toBeDisabled();
+    await page.reload();
+    await expect(page.locator('.bingo-ball strong')).toHaveText('75');
+    await expect(
+      page.getByRole('button', { name: 'Call O-75, called', exact: true }),
+    ).toBeDisabled();
     const ball = await page.locator('.bingo-ball strong').innerText();
     await expect(display.locator('.bingo-ball strong')).toHaveText(ball);
     await expect(display.locator('.bingo-number-row .latest')).toHaveText(ball);
@@ -137,6 +148,7 @@ test('admin Bingo draws sync to a read-only projector and retain winners across 
       Math.abs((titleBox.y + lastCell.y + lastCell.height) / 2 - panelBox.y - panelBox.height / 2),
     ).toBeLessThan(1);
     await expect(display.locator('.bingo-latest p')).toHaveText('0 / 75 numbers called');
+    await expect(page.getByRole('button', { name: 'Call O-75', exact: true })).toBeEnabled();
     await expect(display.locator('.bingo-winners')).toContainText('Ana Santos');
     await expect(display.locator('.bingo-winners')).toContainText('Middle row');
     const winnerBox = await display.locator('.bingo-winners li').first().boundingBox();

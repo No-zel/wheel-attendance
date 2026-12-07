@@ -1,6 +1,8 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import type { Knex } from 'knex';
 import {
+  SPIN_DURATION_MS,
+  WHEEL_SETTLE_MS,
   parsePickerNames,
   namePickerListSchema,
   type NamePickerAdminState,
@@ -36,6 +38,7 @@ export function namePickerService(db: Knex) {
         revealed = latest && latest.reveal_at <= now;
       const state: NamePickerState = {
         serverTime: now.toISOString(),
+        title: list?.title ?? 'Name Picker',
         // Never disclose a pending pick through a changed roster.
         names: latest && !revealed ? latest.names : remaining(list, draws),
         draw: latest
@@ -86,11 +89,13 @@ export function namePickerService(db: Knex) {
       await repo.save({
         event_id: eventId,
         list_id: randomUUID(),
+        title: input.title,
         names,
         remove_picked: input.removePicked,
         version: (list?.version ?? 0) + 1,
       });
       await audit(tx, actor, eventId, 'name-picker.list-saved', 'event', eventId, {
+        title: input.title,
         count: names.length,
         removePicked: input.removePicked,
       });
@@ -124,7 +129,7 @@ export function namePickerService(db: Knex) {
       if (!names.length)
         throw new HttpError(409, 'Every name has been picked. Save the list to start a new round.');
       const id = randomUUID(),
-        startsAt = new Date(now.getTime() + 500);
+        startsAt = now;
       await repo.insert({
         id,
         event_id: eventId,
@@ -136,7 +141,8 @@ export function namePickerService(db: Knex) {
         winner_ordinal: randomInt(names.length),
         animation_target: randomInt(names.length),
         starts_at: startsAt,
-        reveal_at: new Date(startsAt.getTime() + event.spin_duration_ms),
+        // The shared wheel uses the remaining time to brake onto the verified name.
+        reveal_at: new Date(startsAt.getTime() + SPIN_DURATION_MS - WHEEL_SETTLE_MS),
       });
       await audit(tx, actor, eventId, 'name-picker.started', 'name_picker_draw', id, {
         count: names.length,

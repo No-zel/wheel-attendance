@@ -24,7 +24,7 @@ test('the selected prize name and image synchronize between admin wheel and /dis
     startsAt: '2027-01-10T18:00:00+08:00',
     venue: '',
     description: '',
-    spinDurationMs: 3000,
+    spinDurationMs: 5000,
   });
   expect(created.status()).toBe(201);
   const eventId = (await created.json()).event.id,
@@ -95,9 +95,13 @@ test('the selected prize name and image synchronize between admin wheel and /dis
       'src',
       new RegExp(`/prizes/${second.id}/image`),
     );
-    const artBox = await announcement.locator('.projector-prize-announcement-art').boundingBox(),
-      imageBox = await announcement.getByRole('img').boundingBox();
-    expect(imageBox!.height).toBeLessThanOrEqual(artBox!.height + 1);
+    const { artHeight, imageHeight } = await announcement.evaluate((element) => ({
+      // Measure both boxes in the same frame while their parent is animating.
+      artHeight: element.querySelector('.projector-prize-announcement-art')!.getBoundingClientRect()
+        .height,
+      imageHeight: element.querySelector('img')!.getBoundingClientRect().height,
+    }));
+    expect(imageHeight).toBeLessThanOrEqual(artHeight + 1);
     await expect(announcement).toHaveCSS('opacity', '1');
     await display.screenshot({ path: '.local/qa/prize-announcement.png' });
     await expect(page.locator('.draw-prize-thumb')).toHaveAttribute(
@@ -133,6 +137,30 @@ test('the selected prize name and image synchronize between admin wheel and /dis
     );
     const saved = (await (await page.request.get(`/api/raffle/${eventId}/state`)).json()).draw;
     expect(saved.prizeId).toBe(second.id);
+    expect(Date.parse(saved.revealAt) - Date.parse(saved.startsAt)).toBe(4100);
+    const settledAt = await Promise.all(
+      [page, display].map((surface) =>
+        surface.evaluate(
+          () =>
+            new Promise<number>((resolve) => {
+              const face = document.querySelector<HTMLCanvasElement>('.wheel-face')!;
+              const observer = new MutationObserver(() => {
+                if (face.dataset.motion === 'settled') {
+                  observer.disconnect();
+                  resolve(Date.now());
+                }
+              });
+              if (face.dataset.motion === 'settled') resolve(Date.now());
+              else observer.observe(face, { attributes: true, attributeFilter: ['data-motion'] });
+            }),
+        ),
+      ),
+    );
+    for (const finished of settledAt) {
+      // Includes result delivery and braking, with a small allowance for CI scheduling.
+      expect(finished - Date.parse(saved.startsAt)).toBeGreaterThanOrEqual(4900);
+      expect(finished - Date.parse(saved.startsAt)).toBeLessThan(5750);
+    }
     await expect(page.getByRole('button', { name: 'Confirm winner', exact: true })).toBeVisible({
       timeout: 10000,
     });

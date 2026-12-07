@@ -81,10 +81,18 @@ function NamePickerEditor({
           serverOffset: Date.parse(result.serverTime) - (start + Date.now()) / 2,
         };
       },
-      refetchInterval: 1000,
+      refetchInterval: (query) => {
+        const state = query.state.data;
+        if (!state?.draw || state.draw.winner) return 1000;
+        return Math.min(
+          1000,
+          Math.max(100, Date.parse(state.draw.revealAt) - Date.now() - state.serverOffset + 20),
+        );
+      },
       staleTime: 0,
     });
   const [draft, setDraft] = useState<{
+      title: string;
       text: string;
       separator: 'lines' | 'spaces';
       removePicked: boolean;
@@ -96,6 +104,7 @@ function NamePickerEditor({
     [notice, setNotice] = useState(''),
     attempt = useRef<{ requestId: string; version: number } | null>(null);
   const form = draft ?? {
+      title: state.data?.title ?? 'Name Picker',
       text: state.data?.list.names.join('\n') ?? '',
       separator: 'lines' as const,
       removePicked: state.data?.list.removePicked ?? true,
@@ -111,6 +120,7 @@ function NamePickerEditor({
     spinning = !!draw && !wheel.ready,
     locked = pending || retrying || spinning || archived,
     valid = namePickerListSchema.safeParse({
+      title: form.title,
       names: parsed,
       removePicked: form.removePicked,
       version: form.version,
@@ -175,7 +185,7 @@ function NamePickerEditor({
             </span>
             <UsersRound size={18} />
           </div>
-          <h2>Name Picker</h2>
+          <h2>{state.data.title}</h2>
           <WheelCanvas
             namePicker
             draw={draw}
@@ -194,9 +204,20 @@ function NamePickerEditor({
         <aside className="raffle-controls">
           <section className="panel">
             <div className="panel-heading">
-              <h2>Names on the wheel</h2>
+              <h2>Total Entries</h2>
             </div>
             <div className="raffle-control-content">
+              <label>
+                Display title
+                <input
+                  value={form.title}
+                  maxLength={150}
+                  required
+                  disabled={locked}
+                  onChange={(e) => edit({ title: e.target.value })}
+                />
+              </label>
+              <p className="muted">Saved with the list and shown on the name picker display.</p>
               <label>
                 Separate names by
                 <select
@@ -233,13 +254,18 @@ function NamePickerEditor({
                   type="checkbox"
                   checked={form.removePicked}
                   disabled={locked}
+                  aria-describedby="picker-remove-help"
                   onChange={(e) => edit({ removePicked: e.target.checked })}
                 />
-                Remove picked names from future spins
+                Remove name after winning
               </label>
+              <p className="muted" id="picker-remove-help">
+                Uncheck to keep winning names available to win again. Save the list to apply this
+                option; saving starts a new round and keeps pick history.
+              </p>
               {form.text.trim() && !valid.success && (
                 <p role="alert" className="form-error">
-                  Enter 1–500 names, with no more than 120 characters per name.
+                  Enter a title (1?150 characters) and 1?500 names, up to 120 characters each.
                 </p>
               )}
               <Button

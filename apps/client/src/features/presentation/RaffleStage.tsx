@@ -73,7 +73,7 @@ export function RaffleStage({
         <p className="projector-pool-count" aria-hidden={spinning}>
           <strong>{count?.toLocaleString() ?? '—'}</strong>{' '}
           {namePicker
-            ? 'names on the wheel'
+            ? 'Total Entries'
             : phase === 'waiting'
               ? 'eligible participants'
               : 'guests in this draw'}
@@ -152,9 +152,9 @@ export function RaffleStage({
                 {phase === 'claimed' ? 'A GIFT. A SMILE. A MEMORY.' : 'CONGRATULATIONS'}
               </span>
               <h3>{draw.winner.name}</h3>
-              <p className="projector-department">
-                {namePicker ? 'The wheel picked you!' : (draw.winner.department ?? 'Our guest')}
-              </p>
+              {!namePicker && (
+                <p className="projector-department">{draw.winner.department ?? 'Our guest'}</p>
+              )}
             </div>
           )
         )}

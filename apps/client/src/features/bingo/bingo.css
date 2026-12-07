@@ -163,6 +163,7 @@
   align-items: center;
 }
 .bingo-number-row > span,
+.bingo-number-row > button,
 .bingo-letter {
   aspect-ratio: 1;
   display: grid;
@@ -171,10 +172,27 @@
   font-size: clamp(9px, 1.05vw, 18px);
   font-variant-numeric: tabular-nums;
 }
-.bingo-number-row > span {
+.bingo-number-row > span,
+.bingo-number-row > button {
   color: #91b2a8;
   background: #ffffff08;
   border: 1px solid #ffffff0d;
+}
+.bingo-number-row > button {
+  padding: 0;
+  font-family: inherit;
+  cursor: pointer;
+}
+.bingo-number-row > button:enabled:hover {
+  color: var(--bingo-gold);
+  border-color: var(--bingo-gold);
+}
+.bingo-number-row > button:focus-visible {
+  outline: 2px solid var(--bingo-gold);
+  outline-offset: 2px;
+}
+.bingo-number-row > button:disabled {
+  cursor: default;
 }
 .bingo-number-row > .called {
   color: #fff7df;

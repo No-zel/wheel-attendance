@@ -120,7 +120,7 @@ before(async () => {
   admin = await login();
   staff = await login('staff@example.test');
   operator = await login('operator@example.test');
-  await eventSettings({ spinDurationMs: 3000, registrationOpen: true, selfServiceEnabled: true });
+  await eventSettings({ spinDurationMs: 5000, registrationOpen: true, selfServiceEnabled: true });
 });
 after(async () => {
   sockets.forEach((s) => s.disconnect());
@@ -252,6 +252,7 @@ test('12 concurrent draw requests select one winner, freeze 500 entries and rese
   firstDraw = results.find((r) => r.status === 201)!.body.draw;
   assert.equal(firstDraw.winner, null);
   await post(`/raffle/${eventId}/selection`, { prizeId }).expect(409);
+  assert.equal(Date.parse(firstDraw.revealAt) - Date.parse(firstDraw.startsAt), 2500);
   assert.equal(firstDraw.poolSize, 500);
   assert.equal(firstDraw.segments, 60);
   const entries = await db('raffle_draw_entries').where('draw_id', firstDraw.id);
@@ -546,17 +547,21 @@ test('independent name lists parse full names or spaces and require admin, CSRF 
   await staff.agent.get(`/api/name-picker/${eventId}`).expect(403);
   await operator.agent.get(`/api/name-picker/${eventId}`).expect(403);
   const input = {
+    title: 'Holiday Lucky Names',
     names: ['Ana Santos', 'Ben Cruz', 'Carla Reyes', 'ana santos'],
     removePicked: true,
     version: 0,
   };
   await admin.agent.put(`/api/name-picker/${eventId}`).send(input).expect(403);
+  await put(`/name-picker/${eventId}`, { ...input, title: '   ' }).expect(400);
+  await put(`/name-picker/${eventId}`, { ...input, title: 'a'.repeat(151) }).expect(400);
   await put(`/name-picker/${eventId}`, { ...input, names: [] }).expect(400);
   await put(`/name-picker/${eventId}`, { ...input, names: [',;'] }).expect(400);
   await put(`/name-picker/${eventId}`, { ...input, names: Array(501).fill('Ana') }).expect(400);
   await put(`/name-picker/${eventId}`, { ...input, names: ['a'.repeat(121)] }).expect(400);
   const saved = (await put(`/name-picker/${eventId}`, input).expect(200))
     .body as NamePickerAdminState;
+  assert.equal(saved.title, input.title);
   assert.deepEqual(saved.names, ['Ana Santos', 'Ben Cruz', 'Carla Reyes']);
   assert.equal(saved.list.version, 1);
   await put(`/name-picker/${eventId}`, input).expect(409);
@@ -608,7 +613,7 @@ test('name picks persist once, freeze independent rosters, conceal selections un
   ).body as NamePickerState;
   assert.equal(publicPending.draw!.winner, null);
   assert.deepEqual(publicPending.names, first.names);
-  assert.deepEqual(Object.keys(publicPending).sort(), ['draw', 'names', 'serverTime']);
+  assert.deepEqual(Object.keys(publicPending).sort(), ['draw', 'names', 'serverTime', 'title']);
   assert.deepEqual(Object.keys(publicPending.draw!).sort(), [
     'id',
     'revealAt',
@@ -624,6 +629,7 @@ test('name picks persist once, freeze independent rosters, conceal selections un
   await assert.rejects(db('name_picker_draws').where('id', id).delete(), /immutable/i);
   await delay(Math.max(0, Date.parse(first.draw!.revealAt) - Date.now()) + 50);
   const recovered = (await namePickerService(db).publicState(eventId)) as NamePickerState;
+  assert.equal(recovered.title, 'Holiday Lucky Names');
   assert.ok(recovered.draw!.winner);
   assert.equal(
     recovered.draw!.winner!.name,
@@ -648,6 +654,22 @@ test('name picks persist once, freeze independent rosters, conceal selections un
   assert.deepEqual(saved.names, ['Fresh Name']);
   assert.equal(saved.history.length, 2);
   assert.equal(saved.list.removePicked, false);
+  // A single retained name can win repeatedly, including after service recovery.
+  for (let i = 0; i < 2; i++) {
+    const pick = (
+      await post(`/name-picker/${eventId}/pick`, {
+        requestId: randomUUID(),
+        version: saved.list.version,
+      }).expect(201)
+    ).body as NamePickerAdminState;
+    assert.deepEqual(pick.draw!.wheelNames, ['Fresh Name']);
+    await delay(Math.max(0, Date.parse(pick.draw!.revealAt) - Date.now()) + 50);
+    const retained = (await namePickerService(db).state(eventId)) as NamePickerAdminState;
+    assert.equal(retained.draw!.winner!.name, 'Fresh Name');
+    assert.deepEqual(retained.names, ['Fresh Name']);
+    assert.equal(retained.list.removePicked, false);
+    assert.equal(retained.history.length, 3 + i);
+  }
   assert.deepEqual(await counts(), beforeCounts);
   assert.equal((await db('name_picker_draws').where('id', id)).length, 1);
 });

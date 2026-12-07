@@ -36,7 +36,7 @@ test.describe.serial('Phase 3 raffle rehearsal', () => {
       description: 'Private raffle rehearsal',
       theme: 'christmas',
       presentOnly: false,
-      spinDurationMs: 3000,
+      spinDurationMs: 5000,
     });
     expect(response.status()).toBe(201);
     eventId = (await response.json()).event.id;

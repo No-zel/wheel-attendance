@@ -1,5 +1,8 @@
 import { z } from 'zod';
 
+export const SPIN_DURATION_MS = 5000;
+export const WHEEL_SETTLE_MS = 2500;
+
 export const roleSchema = z.enum(['admin', 'registration_staff', 'raffle_operator']);
 export type Role = z.infer<typeof roleSchema>;
 export const loginSchema = z.object({
@@ -95,7 +98,7 @@ export const eventInputSchema = z.object({
   excludePreviousWinners: z.boolean().default(true),
   eligibleDepartmentId: z.uuid().nullable().default(null),
   requireConfirmation: z.boolean().default(true),
-  spinDurationMs: z.number().int().min(3000).max(30000).default(8000),
+  spinDurationMs: z.literal(SPIN_DURATION_MS).default(SPIN_DURATION_MS),
 });
 export type EventInput = z.infer<typeof eventInputSchema>;
 export const participantInputSchema = z.object({
@@ -251,6 +254,7 @@ export const raffleSelectionSchema = z.object({ prizeId: z.uuid() }).strict();
 
 export const namePickerListSchema = z
   .object({
+    title: z.string().trim().min(1).max(150).default('Name Picker'),
     names: z.array(z.string().trim().min(1).max(120)).min(1).max(500),
     removePicked: z.boolean(),
     version: z.number().int().min(0),
@@ -275,6 +279,7 @@ export interface NamePickerDraw {
 }
 export interface NamePickerState {
   serverTime: string;
+  title: string;
   names: string[];
   draw: NamePickerDraw | null;
 }
@@ -283,3 +288,4 @@ export interface NamePickerAdminState extends NamePickerState {
   history: { id: string; name: string; pickedAt: string }[];
 }
 export * from './bingo.js';
+export * from './judging.js';

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { EventSummary, EventInput } from '@wheel/shared';
+import { SPIN_DURATION_MS, type EventSummary, type EventInput } from '@wheel/shared';
 import { Modal } from '../../components/ui/modal';
 import { Button } from '../../components/ui/button';
 import { api } from '../../services/api';
@@ -31,7 +31,7 @@ export function EventEditor({ event, onClose }: { event?: EventSummary; onClose:
       excludePreviousWinners: f.has('excludePreviousWinners'),
       eligibleDepartmentId: String(f.get('eligibleDepartmentId')) || null,
       requireConfirmation: f.has('requireConfirmation'),
-      spinDurationMs: Number(f.get('spinDurationMs')),
+      spinDurationMs: SPIN_DURATION_MS,
     };
     try {
       await api(event ? `/events/${event.id}` : '/events', {
@@ -133,16 +133,9 @@ export function EventEditor({ event, onClose }: { event?: EventSummary; onClose:
         <fieldset>
           <legend>Raffle eligibility</legend>
           <label>
-            Spin duration (milliseconds)
-            <input
-              name="spinDurationMs"
-              type="number"
-              min={3000}
-              max={30000}
-              step={1000}
-              defaultValue={event?.spinDurationMs ?? 8000}
-            />
-            <small>3,000–30,000 milliseconds; all screens use the server timing.</small>
+            Spin duration
+            <input value="5 seconds" readOnly />
+            <small>Includes the final slowdown onto the verified winner.</small>
           </label>
           <label className="checkbox-label">
             <input name="presentOnly" type="checkbox" defaultChecked={event?.presentOnly ?? true} />

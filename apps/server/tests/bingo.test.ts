@@ -116,6 +116,41 @@ test('Bingo locks draws, deduplicates retries, exhausts 75 unique calls, and pre
   assert.equal(fresh.winners[0]!.lastBall, full.calls.at(-1)!.number);
   assert.equal((await db('bingo_calls').count('* as count').first())!.count, '75');
 });
+test('manual calls persist exact numbers, deduplicate retries, reject duplicates and invalid numbers, and share the random pool', async () => {
+  const input: BingoCommand = {
+    type: 'call',
+    number: 75,
+    version: (await service.state(eventId)).version,
+    requestId: randomUUID(),
+  };
+  await Promise.all([
+    service.execute(eventId, actor, input),
+    service.execute(eventId, actor, input),
+  ]);
+  const saved = await bingoService(db).state(eventId);
+  assert.deepEqual(
+    saved.calls.map((call) => call.number),
+    [75],
+  );
+  await assert.rejects(command({ type: 'call', number: 75 }), /already been called/);
+  await assert.rejects(service.execute(eventId, actor, { ...input, number: 74 }), /another action/);
+  await assert.rejects(
+    service.execute(eventId, actor, { ...input, requestId: randomUUID(), number: 74 }),
+    /Bingo changed/,
+  );
+  for (const number of [0, 76, 1.5]) await assert.rejects(command({ type: 'call', number }));
+  assert.deepEqual(await service.state(eventId), saved);
+  for (let i = 1; i < 75; i++) await command({ type: 'call' });
+  const full = await service.state(eventId);
+  assert.equal(new Set(full.calls.map((call) => call.number)).size, 75);
+  assert.equal(full.calls[0]!.number, 75);
+  await command({ type: 'round', pattern: bingoPatterns[0]! });
+  assert.deepEqual(
+    (await command({ type: 'call', number: 75 })).calls.map((call) => call.number),
+    [75],
+  );
+});
+
 test('public Bingo is read-only, serialized without private fields, and active-event only; mutations require admin and CSRF', async () => {
   const response = await supertest(app.app).get(`/api/public/events/${code}/bingo`).expect(200);
   const state = response.body as BingoState;
@@ -143,6 +178,11 @@ test('public Bingo is read-only, serialized without private fields, and active-e
     .post(`/api/bingo/${eventId}`)
     .set('X-CSRF-Token', csrf)
     .send({ type: 'call', requestId: randomUUID(), version: state.version })
+    .expect(403);
+  await agent
+    .post(`/api/bingo/${eventId}`)
+    .set('X-CSRF-Token', csrf)
+    .send({ type: 'call', number: 42, requestId: randomUUID(), version: state.version })
     .expect(403);
   const admin = supertest.agent(app.app);
   csrf = (await admin.get('/api/auth/csrf')).body.csrfToken;

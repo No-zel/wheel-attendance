@@ -1,10 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { RaffleDraw } from '@wheel/shared';
+import { SPIN_DURATION_MS, eventInputSchema, type RaffleDraw } from '@wheel/shared';
 import {
   wheelMotion,
   settleRotation,
   winnerSettle,
+  pendingWheelSpeed,
+  wheelSettleMs,
+  wheelStartMs,
 } from '../../client/src/features/raffle/wheelMotion.js';
 
 const draw: RaffleDraw = {
@@ -67,4 +70,48 @@ test('verified settling stays forward and ends exactly at the winner for small a
       }
     }
   }
+});
+
+test('pending motion accelerates smoothly from rest before cruising through the reveal deadline', () => {
+  const start = Date.parse(draw.startsAt);
+  assert.equal(wheelMotion(draw, start - 100).rotation, 0);
+  assert.equal(wheelMotion(draw, start).rotation, 0);
+  // The opening half-second visibly creeps, rather than immediately racing.
+  assert.ok(wheelMotion(draw, start + 500).rotation < 0.04);
+  let previousDistance = 0;
+  for (let ms = 100; ms <= wheelStartMs; ms += 100) {
+    const distance =
+      wheelMotion(draw, start + ms).rotation - wheelMotion(draw, start + ms - 100).rotation;
+    assert.ok(distance > previousDistance);
+    assert.ok(distance < pendingWheelSpeed / 10);
+    previousDistance = distance;
+  }
+  for (let ms = wheelStartMs + 100; ms <= 6000; ms += 100) {
+    const distance =
+      wheelMotion(draw, start + ms).rotation - wheelMotion(draw, start + ms - 100).rotation;
+    assert.ok(Math.abs(distance - pendingWheelSpeed / 10) < 1e-10);
+  }
+});
+test('winner braking matches the running speed and only decelerates', () => {
+  const seconds = wheelSettleMs / 1000;
+  for (let target = 0; target < 2 * Math.PI; target += 0.05) {
+    const from = 21.5;
+    const to = winnerSettle(from, target);
+    const distance = to - from;
+    assert.ok(distance >= (pendingWheelSpeed * seconds) / 5 - 1e-10);
+    assert.ok(distance < (pendingWheelSpeed * seconds) / 5 + 2 * Math.PI);
+    const initialSpeed = (settleRotation(from, to, 0.00001) - from) / (seconds * 0.00001);
+    assert.ok(Math.abs(initialSpeed - pendingWheelSpeed) < 0.001);
+    // Spend the final half-second creeping less than six degrees onto the winner.
+    assert.ok(to - settleRotation(from, to, 0.8) < 0.1);
+    assert.equal(settleRotation(from, to, 1), to);
+  }
+});
+
+test('spin timing is fixed at five seconds including verified braking', () => {
+  assert.equal(SPIN_DURATION_MS, 5000);
+  assert.equal(eventInputSchema.shape.spinDurationMs.parse(undefined), 5000);
+  assert.equal(eventInputSchema.shape.spinDurationMs.safeParse(8000).success, false);
+  assert.equal(eventInputSchema.shape.spinDurationMs.safeParse(3000).success, false);
+  assert.equal(wheelSettleMs, 2500);
 });

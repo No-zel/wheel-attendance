@@ -23,7 +23,15 @@ export function useRaffleState(
         serverOffset: new Date(state.serverTime).getTime() - (start + Date.now()) / 2,
       };
     },
-    refetchInterval: pollInterval,
+    refetchInterval: (query) => {
+      const state = query.state.data;
+      if (!state?.draw || state.draw.winner) return pollInterval;
+      // Read at the persisted deadline rather than waiting for the next slow poll.
+      return Math.min(
+        pollInterval,
+        Math.max(100, Date.parse(state.draw.revealAt) - Date.now() - state.serverOffset + 20),
+      );
+    },
     refetchIntervalInBackground: true,
     refetchOnReconnect: 'always',
     staleTime: 0,

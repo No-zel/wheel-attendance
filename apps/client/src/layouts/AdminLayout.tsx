@@ -28,6 +28,7 @@ const navigation = [
   ['Wheel Picker', '/admin/wheel', Disc3],
   ['Name Picker', '/admin/name-picker', UsersRound],
   ['Bingo', '/admin/bingo', Grid3X3],
+  ['Dance Judging', '/admin/judging', ClipboardCheck],
   ['Prizes', '/admin/prizes', Gift],
   ['Winners', '/admin/winners', Trophy],
   ['Reports', '/admin/reports', ChartNoAxesCombined],
