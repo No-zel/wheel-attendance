@@ -6,6 +6,7 @@ test('judge QR opens a mobile scorecard and published winners reach the projecto
   page,
   browser,
 }) => {
+  test.setTimeout(60000);
   await page.goto('/login');
   await page.getByLabel('Email address').fill(process.env.SEED_ADMIN_EMAIL!);
   await page.getByLabel('Password', { exact: true }).fill(process.env.SEED_ADMIN_PASSWORD!);
@@ -35,7 +36,9 @@ test('judge QR opens a mobile scorecard and published winners reach the projecto
   ).toBe(200);
   await page.goto('/admin/judging');
   await page.getByLabel('Contest title').fill('Dance Championship');
-  await page.getByLabel('Dance teams / contestants').fill('Rhythm Collective\nThe Motion Crew');
+  await page
+    .getByLabel('Dance teams / contestants')
+    .fill('Rhythm Collective\nThe Motion Crew\nStep Society');
   await page.getByLabel('Judges', { exact: true }).fill('Alex Santos');
   await page.getByRole('button', { name: 'Create contest', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Open judging', exact: true })).toBeVisible();
@@ -90,21 +93,64 @@ test('judge QR opens a mobile scorecard and published winners reach the projecto
     }
     await judge.getByRole('button', { name: 'Review scorecard' }).click();
     await judge.getByRole('button', { name: 'Confirm & submit' }).click();
+    await expect(judge.getByText('Submitted & locked', { exact: true })).toBeVisible();
+    await judge.getByLabel('Select performance').selectOption('2');
+    for (const name of ['Choreography', 'Execution & technique', 'Creativity', 'Stage presence']) {
+      const slider = judge.getByRole('slider', { name: `${name} score` });
+      await slider.focus();
+      await slider.press('End');
+      await slider.press('ArrowLeft');
+      await slider.press('ArrowLeft');
+      await slider.press('ArrowLeft');
+    }
+    await judge.getByRole('button', { name: 'Review scorecard' }).click();
+    await judge.getByRole('button', { name: 'Confirm & submit' }).click();
     await expect(judge.getByText('All scorecards submitted.', { exact: false })).toBeVisible();
     await display.goto(`${new URL(page.url()).origin}/display/judging/${code}`);
     await expect(display.getByRole('heading', { name: 'The judges are scoring' })).toBeVisible();
     await expect(display.getByText('Rhythm Collective', { exact: true })).toHaveCount(0);
     await expect(close).toBeEnabled();
     await close.click();
-    await expect(page.getByRole('button', { name: 'Publish winners', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Reveal 3rd place', exact: true })).toBeVisible();
+    await expect(page.locator('.judging-rankings')).toHaveCount(0);
     await page.screenshot({ path: '.local/qa/judging-admin.png', fullPage: true });
     await expect(display.getByText('Rhythm Collective', { exact: true })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Publish winners', exact: true }).click();
+    await page.getByRole('button', { name: 'Reveal 3rd place', exact: true }).click();
+    await expect(display.locator('.judging-reveal-suspense')).toBeVisible();
+    await expect(display.getByRole('heading', { name: 'Step Society', exact: true })).toBeVisible();
+    await expect(display.locator('.judging-winner-reveal')).toHaveAttribute('data-place', 'third');
+    await expect(
+      display.getByRole('heading', { name: 'Rhythm Collective', exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      display.getByRole('heading', { name: 'The Motion Crew', exact: true }),
+    ).toHaveCount(0);
+    await display.reload();
+    await expect(display.getByRole('heading', { name: 'Step Society', exact: true })).toBeVisible();
+    await expect(display.locator('.judging-reveal-suspense')).toHaveCount(0);
+    await expect(display.locator('.judging-reveal-confetti')).toHaveCount(0);
+    await display.emulateMedia({ reducedMotion: 'reduce' });
+    await page.getByRole('button', { name: 'Reveal 2nd place', exact: true }).click();
+    await expect(
+      display.getByRole('heading', { name: 'The Motion Crew', exact: true }),
+    ).toBeVisible();
+    await expect(
+      display.getByRole('heading', { name: 'Rhythm Collective', exact: true }),
+    ).toHaveCount(0);
+    await expect(display.locator('.judging-reveal-suspense')).toHaveCount(0);
+    await expect(display.locator('.judging-reveal-confetti')).toHaveCount(0);
+    await display.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.getByRole('button', { name: 'Reveal 1st place winner', exact: true }).click();
+    await expect(display.locator('.judging-reveal-suspense')).toBeVisible();
     await expect(
       display.getByRole('heading', { name: 'Rhythm Collective', exact: true }),
     ).toBeVisible();
     await expect(display.locator('.champion')).toContainText('9.00 / 10');
-    await expect(display.getByRole('button', { name: 'Publish winners' })).toHaveCount(0);
+    await expect(display.locator('.judging-reveal-confetti')).toBeVisible();
+    await display.screenshot({ path: '.local/qa/judging-winner-reveal.png', fullPage: true });
+    await page.getByRole('button', { name: 'Show full results', exact: true }).click();
+    await expect(display.locator('.judging-rankings li')).toHaveCount(3);
+    await expect(display.getByRole('button', { name: 'Show full results' })).toHaveCount(0);
     await display.screenshot({ path: '.local/qa/judging-projector.png', fullPage: true });
   } finally {
     await judge.close();

@@ -137,14 +137,7 @@ export function raffleService(db: Knex, notify: Notify) {
     });
     return draw;
   }
-  async function draw(
-    eventId: string,
-    actor: string,
-    prizeId: string,
-    requestId: string,
-    previousId?: string,
-    reason?: string,
-  ) {
+  async function draw(eventId: string, actor: string, prizeId: string, requestId: string) {
     await revealDue(eventId);
     const selected = await db.transaction(async (tx) => {
       const event = await lockEvent(tx, eventId),
@@ -154,56 +147,116 @@ export function raffleService(db: Knex, notify: Notify) {
         if (
           existing.event_id !== eventId ||
           existing.prize_id !== prizeId ||
-          existing.initiated_by !== actor ||
-          existing.previous_draw_id !== (previousId ?? null)
+          existing.initiated_by !== actor
         )
           throw new HttpError(409, 'This request key belongs to a different draw.');
         return existing;
       }
       if (event.status !== 'active')
         throw new HttpError(409, 'Activate this event before drawing.');
+      if (await r.redrawRequest(requestId))
+        throw new HttpError(409, 'This request key belongs to a redraw request.');
+      const pending = await r.pendingRedraw(eventId);
+      if (pending && pending.prize_id !== prizeId)
+        throw new HttpError(409, 'Start the requested replacement prize before another draw.');
       const prize = await prizesRepository(tx).lock(tx, prizeId, eventId);
       if (!prize || prize.status !== 'active')
         throw new HttpError(409, 'Select an active prize from this event.');
-      if (previousId) {
-        const old = await r.get(previousId),
-          winner = await r.winnerRow(previousId);
-        if (!old || old.event_id !== eventId || old.prize_id !== prizeId)
-          throw new HttpError(404, 'Original draw not found in this event.');
-        if (
-          !['revealed', 'confirmed'].includes(old.status) ||
-          !winner ||
-          winner.status === 'claimed' ||
-          winner.status === 'redrawn'
-        )
-          throw new HttpError(409, 'Only revealed or confirmed, unclaimed winners can be redrawn.');
-        const live = await r.latest(eventId);
-        if (live?.status === 'spinning' || (live?.status === 'revealed' && live.id !== old.id))
-          throw new HttpError(409, 'Resolve the current draw before requesting a replacement.');
-        await r.redraw(old.id, reason!);
-        await audit(
-          tx,
-          actor,
-          eventId,
-          'raffle.redrawn',
-          'raffle_draw',
-          old.id,
-          { replacementRequestId: requestId },
-          reason,
-        );
-      } else await assertNoDraw(tx, eventId);
-      // The trigger-backed counter includes pending reservations; release on redraw is in this transaction.
+      await assertNoDraw(tx, eventId);
       const current = await prizesRepository(tx).lock(tx, prizeId, eventId);
       if (current!.awarded_quantity >= current!.quantity)
         throw new HttpError(409, 'No prize units remain.');
-      return await buildDraw(tx, event, current!, actor, requestId, previousId);
+      const created = await buildDraw(
+        tx,
+        event,
+        current!,
+        actor,
+        requestId,
+        pending?.previous_draw_id,
+      );
+      if (pending) await r.completeRedraw(pending.request_id, created.id);
+      return created;
     });
-    notify(eventId, previousId ? 'raffle:redrawn' : 'raffle:started');
+    notify(eventId, 'raffle:started');
     notify(eventId, 'prize:updated');
     return {
       serverTime: (await repo.now()).toISOString(),
       draw: await serialize(selected, await repo.now()),
     };
+  }
+  async function requestRedraw(
+    eventId: string,
+    actor: string,
+    prizeId: string,
+    requestId: string,
+    previousId: string,
+    reason: string,
+  ) {
+    await revealDue(eventId);
+    await db.transaction(async (tx) => {
+      const event = await lockEvent(tx, eventId),
+        r = raffleRepository(tx);
+      const existing = await r.redrawRequest(requestId);
+      if (existing) {
+        if (
+          existing.event_id !== eventId ||
+          existing.actor_id !== actor ||
+          existing.prize_id !== prizeId ||
+          existing.previous_draw_id !== previousId ||
+          existing.reason !== reason
+        )
+          throw new HttpError(409, 'This request key belongs to a different redraw.');
+        return;
+      }
+      if (await r.request(requestId))
+        throw new HttpError(409, 'This request key belongs to a draw.');
+      if (event.status !== 'active')
+        throw new HttpError(409, 'Activate this event before drawing.');
+      if (await r.pendingRedraw(eventId))
+        throw new HttpError(409, 'Start the pending replacement before requesting another.');
+      const prize = await prizesRepository(tx).lock(tx, prizeId, eventId);
+      if (!prize || prize.status !== 'active')
+        throw new HttpError(409, 'Select an active prize from this event.');
+      const old = await r.get(previousId),
+        winner = await r.winnerRow(previousId);
+      if (!old || old.event_id !== eventId || old.prize_id !== prizeId)
+        throw new HttpError(404, 'Original draw not found in this event.');
+      if (
+        !['revealed', 'confirmed'].includes(old.status) ||
+        !winner ||
+        winner.status === 'claimed' ||
+        winner.status === 'redrawn'
+      )
+        throw new HttpError(409, 'Only revealed or confirmed, unclaimed winners can be redrawn.');
+      const live = await r.latest(eventId);
+      if (live?.status === 'spinning' || (live?.status === 'revealed' && live.id !== old.id))
+        throw new HttpError(409, 'Resolve the current draw before requesting a replacement.');
+      if (!(await r.pool(event, prize.allow_previous_winners, await r.ancestors(old.id))).length)
+        throw new HttpError(409, 'No eligible participants remain for this prize.');
+      await r.redraw(old.id, reason);
+      await r.addRedrawRequest({
+        request_id: requestId,
+        event_id: eventId,
+        prize_id: prizeId,
+        previous_draw_id: old.id,
+        actor_id: actor,
+        reason,
+      });
+      await r.selectPrize(eventId, prizeId, await r.now());
+      await audit(
+        tx,
+        actor,
+        eventId,
+        'raffle.redrawn',
+        'raffle_draw',
+        old.id,
+        { replacementRequestId: requestId },
+        reason,
+      );
+    });
+    notify(eventId, 'raffle:redrawn');
+    notify(eventId, 'prize:updated');
+    return state(eventId);
   }
   async function confirm(eventId: string, id: string, actor: string) {
     await revealDue(eventId);
@@ -286,7 +339,14 @@ export function raffleService(db: Knex, notify: Notify) {
           })),
         };
       }
-      return { items: await r.pool(event, prize.allow_previous_winners) };
+      const pending = await r.pendingRedraw(eventId);
+      return {
+        items: await r.pool(
+          event,
+          prize.allow_previous_winners,
+          pending?.prize_id === prizeId ? await r.ancestors(pending.previous_draw_id) : [],
+        ),
+      };
     });
   }
   async function selectPrize(eventId: string, actor: string, prizeId: string) {
@@ -295,6 +355,9 @@ export function raffleService(db: Knex, notify: Notify) {
       const event = await lockEvent(tx, eventId);
       assertEditable(event);
       await assertNoDraw(tx, eventId);
+      const pending = await raffleRepository(tx).pendingRedraw(eventId);
+      if (pending && pending.prize_id !== prizeId)
+        throw new HttpError(409, 'Start the pending replacement before changing prizes.');
       const prize = await prizesRepository(tx).lock(tx, prizeId, eventId);
       if (!prize || prize.status !== 'active' || prize.awarded_quantity >= prize.quantity)
         throw new HttpError(409, 'Choose an active prize with available units.');
@@ -327,13 +390,18 @@ export function raffleService(db: Knex, notify: Notify) {
           draw: publicOnly ? { ...draw, redrawReason: null, previousDrawId: null } : draw,
         };
       }
+      const pending = await reader.pendingRedraw(eventId);
       const available = (await prizesRepository(tx).list(eventId)).filter(
           (prize) => prize.status === 'active' && prize.quantity > prize.awarded_quantity,
         ),
         prize = available.find((item) => item.id === event.preview_prize_id) ?? available[0],
-        wheelNames = (await reader.pool(event, prize?.allow_previous_winners ?? false)).map(
-          (entry) => entry.name,
-        );
+        wheelNames = (
+          await reader.pool(
+            event,
+            prize?.allow_previous_winners ?? false,
+            pending ? await reader.ancestors(pending.previous_draw_id) : [],
+          )
+        ).map((entry) => entry.name);
       return {
         serverTime: now.toISOString(),
         selectedPrizeId: prize?.id ?? null,
@@ -364,6 +432,7 @@ export function raffleService(db: Knex, notify: Notify) {
     selectPrize,
     pool,
     draw,
+    requestRedraw,
     confirm,
     claim,
     history,

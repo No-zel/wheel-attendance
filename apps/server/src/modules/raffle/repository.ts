@@ -27,6 +27,15 @@ export interface DrawRow {
   prize_image_data: Buffer | null;
   snapshot_sealed: boolean;
 }
+interface RedrawRequest {
+  request_id: string;
+  event_id: string;
+  prize_id: string;
+  previous_draw_id: string;
+  actor_id: string;
+  reason: string;
+  completed_draw_id: string | null;
+}
 export function eligibilityQuery(
   db: Knex,
   event: EventRow,
@@ -58,6 +67,19 @@ export function eligibilityQuery(
 }
 export function raffleRepository(db: Knex) {
   return {
+    redrawRequest: (id: string) =>
+      db<RedrawRequest>('raffle_redraw_requests').where('request_id', id).first(),
+    pendingRedraw: (eventId: string) =>
+      db<RedrawRequest>('raffle_redraw_requests')
+        .where('event_id', eventId)
+        .whereNull('completed_draw_id')
+        .first(),
+    addRedrawRequest: (row: Omit<RedrawRequest, 'completed_draw_id'>) =>
+      db('raffle_redraw_requests').insert(row),
+    completeRedraw: (requestId: string, drawId: string) =>
+      db('raffle_redraw_requests')
+        .where('request_id', requestId)
+        .update({ completed_draw_id: drawId }),
     poolCount: async (event: EventRow, allowPrevious = false) =>
       Number((await eligibilityQuery(db, event, allowPrevious).count('* as count').first())!.count),
     pool: async (event: EventRow, allowPrevious = false, exclude: string[] = []) =>

@@ -149,10 +149,19 @@ test.describe.serial('Phase 3 raffle rehearsal', () => {
     await original.getByRole('button', { name: 'Request audited redraw' }).click();
     const dialog = page.getByRole('dialog');
     await dialog.getByLabel('Redraw reason').fill('Recipient did not respond after repeated calls');
-    await dialog.getByRole('button', { name: 'Redraw and preserve history' }).click();
+    await dialog.getByRole('button', { name: 'Request redraw and stay idle' }).click();
     await expect(dialog).not.toBeVisible();
     await expect(original.getByText('redrawn', { exact: true })).toBeVisible();
-    await expect(page.locator('.winner-history-card')).toHaveCount(2);
+    await expect(page.locator('.winner-history-card')).toHaveCount(1);
+    expect((await (await page.request.get(`/api/raffle/${eventId}/state`)).json()).draw).toBeNull();
+    await page.goto('/admin/wheel');
+    await expect(page.getByRole('button', { name: 'Start the draw', exact: true })).toBeEnabled();
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'Start the draw', exact: true })).toBeEnabled();
+    expect(
+      (await (await page.request.get(`/api/public/events/${code}/raffle`)).json()).draw,
+    ).toBeNull();
+    await page.getByRole('button', { name: 'Start the draw', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Confirm winner', exact: true })).toBeVisible({
       timeout: 10000,
     });
@@ -161,6 +170,7 @@ test.describe.serial('Phase 3 raffle rehearsal', () => {
     expect(state.draw.winner.name).not.toBe(winnerName);
     await page.getByRole('button', { name: 'Confirm winner', exact: true }).click();
     await page.getByRole('button', { name: 'Confirm prize claim', exact: true }).click();
+    await page.goto('/admin/winners');
     await expect(page.getByText('claimed', { exact: true })).toBeVisible();
     await original.getByRole('button', { name: 'Inspect snapshot & audit' }).click();
     const snapshot = page.getByRole('dialog');

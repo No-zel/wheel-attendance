@@ -1,11 +1,17 @@
 import { useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Monitor, UsersRound } from 'lucide-react';
-import { parsePickerNames, namePickerListSchema, type NamePickerAdminState } from '@wheel/shared';
+import {
+  parsePickerNames,
+  namePickerListSchema,
+  type NamePickerAdminState,
+  type NamePickerDecision,
+} from '@wheel/shared';
 import { api, ApiError } from '../../services/api';
 import { useEvents } from '../../hooks/useEvents';
 import { newRequestId } from '../../lib/requestId';
 import { Button } from '../../components/ui/button';
+import { Modal } from '../../components/ui/modal';
 import { Loading, ErrorState, Empty } from '../../components/Feedback';
 import { WheelCanvas } from '../raffle/WheelCanvas';
 import { pickerPresentation } from './presentation';
@@ -102,7 +108,10 @@ function NamePickerEditor({
     [retrying, setRetrying] = useState(false),
     [error, setError] = useState(''),
     [notice, setNotice] = useState(''),
-    attempt = useRef<{ requestId: string; version: number } | null>(null);
+    [choosingRemoval, setChoosingRemoval] = useState(false),
+    attempt = useRef<{ requestId: string; version: number; decision?: NamePickerDecision } | null>(
+      null,
+    );
   const form = draft ?? {
       title: state.data?.title ?? 'Name Picker',
       text: state.data?.list.names.join('\n') ?? '',
@@ -145,19 +154,24 @@ function NamePickerEditor({
       setPending(false);
     }
   }
-  async function pick() {
+  async function pick(decision?: NamePickerDecision) {
     if (!state.data || pending || spinning || archived) return;
     setPending(true);
     setError('');
     setNotice('');
     try {
-      attempt.current ??= { requestId: newRequestId(), version: state.data.list.version };
+      attempt.current ??= {
+        requestId: newRequestId(),
+        version: state.data.list.version,
+        ...(decision ? { decision } : {}),
+      };
       await api(`/name-picker/${eventId}/pick`, {
         method: 'POST',
         body: JSON.stringify(attempt.current),
       });
       attempt.current = null;
       setRetrying(false);
+      setChoosingRemoval(false);
       await client.invalidateQueries({ queryKey: ['name-picker', eventId] });
     } catch (e) {
       setError((e as Error).message);
@@ -257,11 +271,12 @@ function NamePickerEditor({
                   aria-describedby="picker-remove-help"
                   onChange={(e) => edit({ removePicked: e.target.checked })}
                 />
-                Remove name after winning
+                Ask to remove the picked name before the next roll
               </label>
               <p className="muted" id="picker-remove-help">
-                Uncheck to keep winning names available to win again. Save the list to apply this
-                option; saving starts a new round and keeps pick history.
+                Choose to keep or remove the last picked name when you roll again. Uncheck to always
+                keep names. Save the list to apply this option; saving starts a new round and keeps
+                pick history.
               </p>
               {form.text.trim() && !valid.success && (
                 <p role="alert" className="form-error">
@@ -305,7 +320,11 @@ function NamePickerEditor({
                   !active ||
                   (!retrying && (!!draft || !state.data.names.length))
                 }
-                onClick={() => void pick()}
+                onClick={() => {
+                  if (!retrying && state.data.list.removePicked && state.data.draw?.winner)
+                    setChoosingRemoval(true);
+                  else void pick();
+                }}
               >
                 {pending
                   ? 'Saving…'
@@ -324,6 +343,54 @@ function NamePickerEditor({
           </section>
         </aside>
       </div>
+      {choosingRemoval && state.data.draw?.winner && (
+        <Modal
+          title="Remove the picked name before rolling?"
+          onClose={() => {
+            if (!pending) setChoosingRemoval(false);
+          }}
+        >
+          <p>
+            Remove <strong>{state.data.draw.winner.name}</strong> from future rolls, or keep the
+            name eligible?
+          </p>
+          {state.data.names.length === 1 && (
+            <p>This is the last name. Keep it to roll again, or save a new list.</p>
+          )}
+          {error && (
+            <p role="alert" className="form-error">
+              {error}
+            </p>
+          )}
+          <div className="modal-actions">
+            <Button
+              variant="outline"
+              disabled={pending || retrying}
+              onClick={() => setChoosingRemoval(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="outline"
+              disabled={pending || retrying}
+              onClick={() => void pick({ drawId: state.data.draw!.id, remove: false })}
+            >
+              Keep and roll
+            </Button>
+            <Button
+              disabled={pending || retrying || state.data.names.length <= 1}
+              onClick={() => void pick({ drawId: state.data.draw!.id, remove: true })}
+            >
+              Remove and roll
+            </Button>
+            {retrying && (
+              <Button disabled={pending} onClick={() => void pick()}>
+                Retry saved pick
+              </Button>
+            )}
+          </div>
+        </Modal>
+      )}
       <section className="panel picker-history">
         <div className="panel-heading">
           <h2>Pick history</h2>

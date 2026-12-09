@@ -33,6 +33,10 @@ export function judgingRoutes(service: Service) {
       ),
     ),
   );
+  router.post('/:eventId/reveal', async (req, res) => {
+    await service.reveal(z.uuid().parse(req.params.eventId), req.user!.id, req.body);
+    res.json({ ok: true });
+  });
   router.post('/:eventId/:action', async (req, res) => {
     await service.transition(
       z.uuid().parse(req.params.eventId),

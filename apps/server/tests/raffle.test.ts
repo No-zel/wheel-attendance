@@ -14,6 +14,7 @@ import { hashPassword } from '../src/utils/password.js';
 import type { RaffleDraw, EventSummary } from '@wheel/shared';
 import { parsePickerNames, type NamePickerAdminState, type NamePickerState } from '@wheel/shared';
 import { namePickerService } from '../src/modules/name-picker/service.js';
+import { raffleService } from '../src/modules/raffle/service.js';
 const url = process.env.TEST_DATABASE_URL;
 if (!url || !new URL(url).pathname.endsWith('_test') || url === process.env.DATABASE_URL)
   throw new Error('A dedicated _test PostgreSQL database is required.');
@@ -453,7 +454,7 @@ test('claims persist without releasing stock; quantities cannot drop below award
     code: '23514',
   });
 });
-test('audited redraws preserve the original, release/re-reserve one unit and exclude its recipient', async () => {
+test('audited redraw requests stay idle until an explicit draw, preserve history and exclude the recipient', async () => {
   const current = (await admin.agent.get(`/api/raffle/${eventId}/state`)).body.draw as RaffleDraw;
   const oldWinner = (await db('raffle_winners').where('draw_id', current.id).first())
     .participant_id;
@@ -468,13 +469,34 @@ test('audited redraws preserve the original, release/re-reserve one unit and exc
       requestId,
       reason: 'Winner did not respond at the venue',
     }).expect(201);
-  const replacement = result.body.draw as RaffleDraw;
+  assert.equal(result.body.draw, null);
+  assert.equal(result.body.selectedPrizeId, prizeId);
+  assert.equal((await db('prizes').where('id', prizeId).first()).awarded_quantity, 1);
+  const count = Number((await db('raffle_draws').count('* as n').first())!.n);
   const retry = await post(`/raffle/${eventId}/draws/${current.id}/redraw`, {
     prizeId,
     requestId,
     reason: 'Winner did not respond at the venue',
   }).expect(201);
-  assert.equal(retry.body.draw.id, replacement.id);
+  assert.equal(retry.body.draw, null);
+  assert.equal(Number((await db('raffle_draws').count('* as n').first())!.n), count);
+  const recovered = await raffleService(db, () => {}).state(eventId);
+  assert.equal(recovered.draw, null);
+  const idlePublic = (
+    await supertest(app.app).get('/api/public/events/christmas-2026/raffle').expect(200)
+  ).body;
+  assert.equal(idlePublic.draw, null);
+  const idlePool = (
+    await admin.agent.get(`/api/raffle/${eventId}/pool?prizeId=${prizeId}`).expect(200)
+  ).body.items;
+  assert.ok(
+    !idlePool.some((entry: { participantId: string }) => entry.participantId === oldWinner),
+  );
+  assert.deepEqual(
+    idlePublic.waiting.wheelNames,
+    idlePool.map((entry: { name: string }) => entry.name),
+  );
+  const replacement = await draw();
   assert.equal(replacement.previousDrawId, current.id);
   const publicView = (
     await supertest(app.app).get('/api/public/events/christmas-2026/raffle').expect(200)
@@ -635,14 +657,51 @@ test('name picks persist once, freeze independent rosters, conceal selections un
     recovered.draw!.winner!.name,
     recovered.draw!.wheelNames[recovered.draw!.winner!.segment],
   );
-  assert.equal(recovered.names.length, 2);
-  assert.ok(!recovered.names.includes(recovered.draw!.winner!.name));
+  assert.equal(recovered.names.length, 3);
+  assert.ok(recovered.names.includes(recovered.draw!.winner!.name));
+  await post(`/name-picker/${eventId}/pick`, { requestId: randomUUID(), version: 1 }).expect(409);
+  const nextRequestId = randomUUID();
   const next = (
-    await post(`/name-picker/${eventId}/pick`, { requestId: randomUUID(), version: 1 }).expect(201)
+    await post(`/name-picker/${eventId}/pick`, {
+      requestId: nextRequestId,
+      version: 1,
+      decision: { drawId: id, remove: true },
+    }).expect(201)
   ).body as NamePickerAdminState;
-  assert.deepEqual(next.draw!.wheelNames, recovered.names);
+  assert.deepEqual(
+    next.draw!.wheelNames,
+    recovered.names.filter((name) => name !== recovered.draw!.winner!.name),
+  );
+  assert.equal(next.draw!.wheelNames.length, 2);
   assert.equal(next.draw!.winner, null);
+  const retriedNext = (
+    await post(`/name-picker/${eventId}/pick`, {
+      requestId: nextRequestId,
+      version: 1,
+      decision: { drawId: id, remove: true },
+    }).expect(201)
+  ).body;
+  assert.equal(retriedNext.draw.id, next.draw!.id);
+  await post(`/name-picker/${eventId}/pick`, {
+    requestId: nextRequestId,
+    version: 1,
+    decision: { drawId: id, remove: false },
+  }).expect(409);
   await delay(Math.max(0, Date.parse(next.draw!.revealAt) - Date.now()) + 50);
+  await post(`/name-picker/${eventId}/pick`, {
+    requestId: randomUUID(),
+    version: 1,
+    decision: { drawId: id, remove: true },
+  }).expect(409);
+  const kept = (
+    await post(`/name-picker/${eventId}/pick`, {
+      requestId: randomUUID(),
+      version: 1,
+      decision: { drawId: next.draw!.id, remove: false },
+    }).expect(201)
+  ).body as NamePickerAdminState;
+  assert.deepEqual(kept.draw!.wheelNames, next.draw!.wheelNames);
+  await delay(Math.max(0, Date.parse(kept.draw!.revealAt) - Date.now()) + 50);
   const saved = (
     await put(`/name-picker/${eventId}`, {
       names: ['Fresh Name'],
@@ -652,7 +711,7 @@ test('name picks persist once, freeze independent rosters, conceal selections un
   ).body as NamePickerAdminState;
   assert.equal(saved.draw, null);
   assert.deepEqual(saved.names, ['Fresh Name']);
-  assert.equal(saved.history.length, 2);
+  assert.equal(saved.history.length, 3);
   assert.equal(saved.list.removePicked, false);
   // A single retained name can win repeatedly, including after service recovery.
   for (let i = 0; i < 2; i++) {
@@ -668,7 +727,7 @@ test('name picks persist once, freeze independent rosters, conceal selections un
     assert.equal(retained.draw!.winner!.name, 'Fresh Name');
     assert.deepEqual(retained.names, ['Fresh Name']);
     assert.equal(retained.list.removePicked, false);
-    assert.equal(retained.history.length, 3 + i);
+    assert.equal(retained.history.length, 4 + i);
   }
   assert.deepEqual(await counts(), beforeCounts);
   assert.equal((await db('name_picker_draws').where('id', id)).length, 1);

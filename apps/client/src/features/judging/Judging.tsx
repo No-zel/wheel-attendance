@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useParams } from 'react-router-dom';
 import QRCode from 'qrcode';
@@ -50,6 +50,96 @@ function Rankings({ results }: { results: JudgingPublicState['results'] }) {
         </li>
       ))}
     </ol>
+  );
+}
+
+const revealLabels = {
+  third: '3rd place',
+  second: '2nd place',
+  first: '1st place winner',
+  all: 'Full results',
+} as const;
+
+function WinnerReveal({ state, eventCode }: { state: JudgingPublicState; eventCode: string }) {
+  const storageKey = `judging-reveal:${eventCode}:${state.reveal.version}:${state.reveal.revealedAt}`;
+  const [animate] = useState(() => {
+    const age = state.reveal.revealedAt
+      ? Date.now() - Date.parse(state.reveal.revealedAt)
+      : Infinity;
+    if (
+      document.hidden ||
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches ||
+      age < 0 ||
+      age > 8000
+    )
+      return false;
+    try {
+      return !sessionStorage.getItem(storageKey);
+    } catch {
+      return false;
+    }
+  });
+  const [intro, setIntro] = useState(animate),
+    [effects, setEffects] = useState(animate);
+  useEffect(() => {
+    if (!animate) return;
+    sessionStorage.setItem(storageKey, 'seen');
+    const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const finishIntro = window.setTimeout(() => setIntro(false), 1800);
+    const finishEffects = window.setTimeout(() => setEffects(false), 6500);
+    function stop() {
+      if (!document.hidden && !motion.matches) return;
+      window.clearTimeout(finishIntro);
+      window.clearTimeout(finishEffects);
+      setIntro(false);
+      setEffects(false);
+    }
+    document.addEventListener('visibilitychange', stop);
+    motion.addEventListener('change', stop);
+    return () => {
+      window.clearTimeout(finishIntro);
+      window.clearTimeout(finishEffects);
+      document.removeEventListener('visibilitychange', stop);
+      motion.removeEventListener('change', stop);
+    };
+  }, [animate, storageKey]);
+  const mode = state.reveal.mode as Exclude<JudgingPublicState['reveal']['mode'], 'hidden' | 'all'>;
+  return (
+    <section
+      className={`judging-winner-reveal ${effects ? 'celebrating' : ''}`}
+      data-place={mode}
+      aria-live="polite"
+      aria-busy={intro}
+    >
+      <div className="judging-reveal-halo" aria-hidden="true" />
+      <Trophy className="judging-reveal-trophy" size={76} aria-hidden="true" />
+      <p className="judging-reveal-place">{revealLabels[mode]}</p>
+      {intro ? (
+        <div className="judging-reveal-suspense" role="status">
+          <p>And the spotlight goes to…</p>
+          <span aria-hidden="true">✦</span>
+        </div>
+      ) : (
+        <div className="judging-winner-content">
+          <p className="judging-projector-caption">
+            {state.results.length > 1
+              ? 'Sharing the spotlight. Congratulations!'
+              : 'The stage is yours. Congratulations!'}
+          </p>
+          <Rankings results={state.results} />
+        </div>
+      )}
+      {effects && !intro && (
+        <div className="judging-reveal-confetti" aria-hidden="true">
+          {Array.from({ length: 36 }, (_, i) => (
+            <i
+              key={i}
+              style={{ '--i': i, '--drift': `${((i % 7) - 3) * 45}px` } as CSSProperties}
+            />
+          ))}
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -251,31 +341,78 @@ export function JudgingWorkspace() {
                 · {state.judges.length} judges
               </p>
             </div>
-            <Button
-              disabled={
-                busy ||
-                event.status !== 'active' ||
-                (state.status === 'open' && submitted !== total) ||
-                state.status === 'published'
-              }
-              onClick={() =>
-                void run(() =>
-                  api(
-                    `/judging/${event.id}/${state.status === 'draft' ? 'open' : state.status === 'open' ? 'close' : 'publish'}`,
-                    { method: 'POST' },
-                  ),
-                )
-              }
-            >
-              {state.status === 'draft'
-                ? 'Open judging'
-                : state.status === 'open'
-                  ? 'Close & calculate results'
-                  : state.status === 'closed'
-                    ? 'Publish winners'
-                    : 'Winners published'}
-            </Button>
+            {['draft', 'open'].includes(state.status) ? (
+              <Button
+                disabled={
+                  busy ||
+                  event.status !== 'active' ||
+                  (state.status === 'open' && submitted !== total) ||
+                  state.status === 'published'
+                }
+                onClick={() =>
+                  void run(() =>
+                    api(
+                      `/judging/${event.id}/${state.status === 'draft' ? 'open' : state.status === 'open' ? 'close' : 'publish'}`,
+                      { method: 'POST' },
+                    ),
+                  )
+                }
+              >
+                {state.status === 'draft'
+                  ? 'Open judging'
+                  : state.status === 'open'
+                    ? 'Close & calculate results'
+                    : state.status === 'closed'
+                      ? 'Publish winners'
+                      : 'Winners published'}
+              </Button>
+            ) : (
+              <p>Results finalized. Choose when each winner appears.</p>
+            )}
           </section>
+          {['closed', 'published'].includes(state.status) && (
+            <section className="judging-card judging-reveal-controls">
+              <h2>
+                <Trophy size={20} /> Reveal the results
+              </h2>
+              <p>
+                Nothing appears automatically. Reveal one place at a time, then show the full
+                rankings when you are ready. Tied contestants appear together; skipped ranks are
+                unavailable.
+              </p>
+              <div className="judging-actions">
+                {(['third', 'second', 'first', 'all'] as const).map((mode) => (
+                  <Button
+                    key={mode}
+                    variant={state.reveal.mode === mode ? 'default' : 'outline'}
+                    aria-pressed={state.reveal.mode === mode}
+                    disabled={
+                      busy ||
+                      event.status !== 'active' ||
+                      state.reveal.mode === mode ||
+                      (mode !== 'all' &&
+                        !state.availableRanks.includes({ third: 3, second: 2, first: 1 }[mode]))
+                    }
+                    onClick={() =>
+                      void run(() =>
+                        api(`/judging/${event.id}/reveal`, {
+                          method: 'POST',
+                          body: JSON.stringify({ mode, version: state.reveal.version }),
+                        }),
+                      )
+                    }
+                  >
+                    {mode === 'all' ? 'Show full results' : `Reveal ${revealLabels[mode]}`}
+                  </Button>
+                ))}
+              </div>
+              <p role="status">
+                {state.reveal.mode === 'hidden'
+                  ? 'Display is waiting. Results are hidden.'
+                  : `Now showing: ${revealLabels[state.reveal.mode]}.`}
+              </p>
+            </section>
+          )}
           <div className="judging-columns">
             <section className="judging-card">
               <h2>
@@ -342,7 +479,9 @@ export function JudgingWorkspace() {
           {state.results.length > 0 && (
             <section className="judging-card">
               <h2>
-                {state.status === 'closed' ? 'Results ready for review' : 'Published results'}
+                {state.reveal.mode === 'all'
+                  ? 'Full results'
+                  : revealLabels[state.reveal.mode as keyof typeof revealLabels]}
               </h2>
               <p>Weighted score averaged equally across all judges. Ties share the same rank.</p>
               <Rankings results={state.results} />
@@ -578,7 +717,7 @@ export function JudgingProjector() {
     queryKey: ['judging-display', eventCode],
     queryFn: () =>
       api<JudgingPublicState>(`/public/judging/display/${encodeURIComponent(eventCode!)}`),
-    refetchInterval: 3000,
+    refetchInterval: 1000,
   });
   const [error, setError] = useState('');
   return (
@@ -609,18 +748,24 @@ export function JudgingProjector() {
       )}
       {error && <p role="alert">{error}</p>}
       {query.data &&
-        (query.data.status === 'published' ? (
+        (query.data.reveal.mode === 'all' ? (
           <>
             <p className="judging-projector-caption">Congratulations to our winners</p>
             <Rankings results={query.data.results} />
           </>
+        ) : query.data.reveal.mode !== 'hidden' ? (
+          <WinnerReveal
+            key={`${eventCode}:${query.data.reveal.version}`}
+            state={query.data}
+            eventCode={eventCode!}
+          />
         ) : (
           <div className="judging-waiting">
             <Trophy size={54} />
             <h2>
               {query.data.status === 'open' ? 'The judges are scoring' : 'The spotlight awaits'}
             </h2>
-            <p>Winners will appear here when the official results are published.</p>
+            <p>Each winner will appear when the organizer reveals their place.</p>
           </div>
         ))}
       <footer>Official results · Equal scores share a rank</footer>

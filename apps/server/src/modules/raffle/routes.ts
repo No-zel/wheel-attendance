@@ -49,7 +49,14 @@ export function raffleRoutes(raffle: ReturnType<typeof raffleService>) {
     res
       .status(201)
       .json(
-        await raffle.draw(eventId, req.user!.id, input.prizeId, input.requestId, id, input.reason),
+        await raffle.requestRedraw(
+          eventId,
+          req.user!.id,
+          input.prizeId,
+          input.requestId,
+          id,
+          input.reason,
+        ),
       );
   });
   router.post('/:eventId/draws/:id/confirm', async (req, res) => {

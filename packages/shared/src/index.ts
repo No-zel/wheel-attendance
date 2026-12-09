@@ -260,6 +260,14 @@ export const namePickerListSchema = z
     version: z.number().int().min(0),
   })
   .strict();
+export const namePickerPickSchema = z
+  .object({
+    requestId: z.uuid(),
+    version: z.number().int().min(1),
+    decision: z.object({ drawId: z.uuid(), remove: z.boolean() }).strict().optional(),
+  })
+  .strict();
+export type NamePickerDecision = NonNullable<z.infer<typeof namePickerPickSchema>['decision']>;
 export function parsePickerNames(text: string, separator: 'lines' | 'spaces' = 'lines'): string[] {
   const names = text.split(separator === 'spaces' ? /[\s,;]+/u : /[,;\r\n]+/u);
   const unique = new Map<string, string>();

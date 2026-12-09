@@ -9,6 +9,9 @@ import * as bingo from './migrations/007_bingo.js';
 import * as bingoPrizes from './migrations/008_bingo_prizes.js';
 import * as namePickerTitle from './migrations/009_name_picker_title.js';
 import * as judging from './migrations/010_judging.js';
+import * as bingoUndo from './migrations/011_bingo_undo.js';
+import * as manualRolls from './migrations/012_manual_rolls.js';
+import * as judgingReveals from './migrations/013_judging_reveals.js';
 export function createDb(url: string): Knex {
   return knex({
     client: 'pg',
@@ -31,6 +34,9 @@ export const migrationConfig = {
       '008_bingo_prizes',
       '009_name_picker_title',
       '010_judging',
+      '011_bingo_undo',
+      '012_manual_rolls',
+      '013_judging_reveals',
     ],
     getMigrationName: (name: string) => name,
     getMigration: async (name: string) =>
@@ -52,6 +58,12 @@ export const migrationConfig = {
                       ? bingoPrizes
                       : name === '009_name_picker_title'
                         ? namePickerTitle
-                        : judging,
+                        : name === '010_judging'
+                          ? judging
+                          : name === '011_bingo_undo'
+                            ? bingoUndo
+                            : name === '012_manual_rolls'
+                              ? manualRolls
+                              : judgingReveals,
   },
 };

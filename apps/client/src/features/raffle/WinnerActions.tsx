@@ -93,7 +93,7 @@ export function WinnerActions({
             <p>
               The recorded winner <strong>{draw.winner.name}</strong> and this draw will remain in
               history. The replacement excludes this participant and previous redraw recipients in
-              this chain.
+              this chain. The wheel stays idle until you start the next draw.
             </p>
             <label>
               Redraw reason
@@ -118,7 +118,7 @@ export function WinnerActions({
                 Cancel
               </Button>
               <Button disabled={pending}>
-                {pending ? 'Creating replacement…' : 'Redraw and preserve history'}
+                {pending ? 'Saving redraw request…' : 'Request redraw and stay idle'}
               </Button>
             </div>
           </form>

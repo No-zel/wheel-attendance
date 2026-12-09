@@ -422,6 +422,144 @@
   color: #f7f1fb;
   font-size: 32px;
 }
+.judging-winner-reveal {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  text-align: center;
+  max-width: 1100px;
+  margin: 24px auto;
+  padding: 32px 20px;
+  border-radius: 28px;
+  --reveal-color: #e7c47b;
+}
+.judging-winner-reveal[data-place='second'] {
+  --reveal-color: #d9e0f2;
+}
+.judging-winner-reveal[data-place='third'] {
+  --reveal-color: #e0a67e;
+}
+.judging-reveal-halo {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: radial-gradient(
+    ellipse at 50% 30%,
+    color-mix(in srgb, var(--reveal-color) 20%, transparent),
+    transparent 68%
+  );
+  pointer-events: none;
+}
+.judging-reveal-trophy {
+  display: block;
+  margin: 0 auto;
+  color: var(--reveal-color);
+  filter: drop-shadow(0 0 24px #e7c47b55);
+}
+.judging-reveal-place {
+  text-transform: uppercase;
+  letter-spacing: 0.22em;
+  font-size: clamp(18px, 2.5vw, 30px);
+  color: var(--reveal-color);
+  font-weight: 700;
+}
+.judging-reveal-suspense {
+  min-height: 190px;
+  font-family: 'Playfair Display', serif;
+  font-size: clamp(22px, 3vw, 38px);
+}
+.judging-reveal-suspense span {
+  display: inline-block;
+  color: var(--reveal-color);
+  animation: judging-spark 900ms ease-in-out 2;
+}
+.judging-winner-reveal .judging-rankings {
+  margin: 28px auto;
+}
+.judging-winner-reveal .judging-rankings li {
+  border-color: var(--reveal-color);
+  background: #ffffff08;
+}
+.judging-winner-reveal .judging-rankings h2 {
+  font-size: clamp(28px, 4vw, 58px);
+}
+.celebrating .judging-winner-content {
+  animation: judging-winner-enter 1100ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.celebrating .judging-reveal-trophy {
+  animation: judging-trophy-enter 1600ms ease-out both;
+}
+.judging-reveal-confetti {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.judging-reveal-confetti i {
+  position: absolute;
+  top: -20px;
+  left: calc(var(--i) * 2.8%);
+  width: 7px;
+  height: 14px;
+  background: var(--reveal-color);
+  animation: judging-confetti 3200ms ease-in calc(var(--i) * 24ms) both;
+}
+.judging-reveal-confetti i:nth-child(3n) {
+  background: #fff7e8;
+  border-radius: 50%;
+}
+.judging-reveal-confetti i:nth-child(3n + 1) {
+  background: #be8abd;
+}
+@keyframes judging-winner-enter {
+  from {
+    opacity: 0;
+    transform: translateY(32px) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes judging-trophy-enter {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.6) rotate(-12deg);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1) rotate(0);
+  }
+}
+@keyframes judging-spark {
+  50% {
+    transform: scale(1.5) rotate(90deg);
+    opacity: 0.4;
+  }
+}
+@keyframes judging-confetti {
+  from {
+    opacity: 0;
+    transform: translateY(0) rotate(0);
+  }
+  10% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    transform: translate(var(--drift), 620px) rotate(540deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .judging-winner-reveal *,
+  .judging-winner-reveal *::before,
+  .judging-winner-reveal *::after {
+    animation: none !important;
+  }
+  .judging-reveal-confetti {
+    display: none;
+  }
+}
 @media (max-width: 760px) {
   .judging-setup,
   .judging-columns {

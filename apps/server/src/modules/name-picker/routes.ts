@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { namePickerListSchema } from '@wheel/shared';
+import { namePickerListSchema, namePickerPickSchema } from '@wheel/shared';
 import { requireRoles } from '../../middleware/security.js';
 import type { namePickerService } from './service.js';
 
@@ -20,10 +20,7 @@ export function namePickerRoutes(picker: ReturnType<typeof namePickerService>) {
     ),
   );
   router.post('/:eventId/pick', async (req, res) => {
-    const input = z
-      .object({ requestId: z.uuid(), version: z.number().int().min(1) })
-      .strict()
-      .parse(req.body);
+    const input = namePickerPickSchema.parse(req.body);
     res
       .status(201)
       .json(
@@ -32,6 +29,7 @@ export function namePickerRoutes(picker: ReturnType<typeof namePickerService>) {
           req.user!.id,
           input.requestId,
           input.version,
+          input.decision,
         ),
       );
   });

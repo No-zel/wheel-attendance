@@ -36,6 +36,7 @@ test('admin Bingo draws sync to a read-only projector and retain winners across 
   await page.goto('/admin/bingo');
   await expect(page.getByRole('button', { name: 'Call O-75', exact: true })).toBeDisabled();
   await page.getByRole('button', { name: 'Start first round' }).click();
+  await expect(page.getByRole('button', { name: 'Undo last call', exact: true })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Draw next number' })).toBeEnabled();
   const display = await browser.newPage({ viewport: { width: 1600, height: 900 } });
   try {
@@ -43,6 +44,18 @@ test('admin Bingo draws sync to a read-only projector and retain winners across 
     await expect(display.getByRole('heading', { name: 'Middle row', exact: true })).toBeVisible();
     await expect(display.getByRole('button', { name: 'Draw next number' })).toHaveCount(0);
     await expect(display.locator('.bingo-board button')).toHaveCount(0);
+    await expect(display.getByRole('button', { name: /Undo last call/ })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Call B-1', exact: true }).click();
+    await page.getByRole('button', { name: 'Call O-75', exact: true }).click();
+    await expect(display.locator('.bingo-ball strong')).toHaveText('75');
+    await page.getByRole('button', { name: 'Undo last call (O-75)', exact: true }).click();
+    await expect(display.locator('.bingo-ball strong')).toHaveText('1');
+    await expect(page.getByRole('button', { name: 'Call O-75', exact: true })).toBeEnabled();
+    await page.reload();
+    await expect(page.locator('.bingo-ball strong')).toHaveText('1');
+    await page.getByRole('button', { name: 'Undo last call (B-1)', exact: true }).click();
+    await expect(display.locator('.bingo-latest p')).toHaveText('0 / 75 numbers called');
+    await expect(page.getByRole('button', { name: 'Undo last call', exact: true })).toBeDisabled();
     await page.getByRole('button', { name: 'Call O-75', exact: true }).click();
     await expect(page.locator('.bingo-latest p')).toHaveText('1 / 75 numbers called');
     await expect(page.locator('.bingo-ball strong')).toHaveText('75');
@@ -71,6 +84,9 @@ test('admin Bingo draws sync to a read-only projector and retain winners across 
     );
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog', { name: 'Congratulations!' })).toHaveCount(0);
+    await expect(
+      page.getByRole('button', { name: 'Undo last call (O-75)', exact: true }),
+    ).toBeDisabled();
     const additionalWinners = ['Ben Cruz', 'Carla Reyes', 'Diego Emmanuel de la Cruz'];
     for (const [index, name] of additionalWinners.entries()) {
       await page.getByLabel('Winner display name').fill(name);

@@ -320,6 +320,10 @@ function BingoAdmin({ eventId, active }: { eventId: string; active: boolean }) {
   if (!state.data) return <ErrorState error={state.error} retry={() => void state.refetch()} />;
   const data = state.data,
     locked = busy || retrying || !active || state.isError;
+  const latest = data.calls.at(-1),
+    winnerOnLatest = data.winners.some(
+      (winner) => winner.roundNumber === data.round?.number && winner.lastBall === latest?.number,
+    );
   const base = () => ({ requestId: newRequestId(), version: data.version });
   return (
     <div className="bingo-admin-grid">
@@ -355,6 +359,17 @@ function BingoAdmin({ eventId, active }: { eventId: string; active: boolean }) {
           {data.calls.length === 75 && (
             <p>All numbers have been called. Start a new round to play again.</p>
           )}
+          <Button
+            variant="outline"
+            disabled={locked || !latest || winnerOnLatest}
+            onClick={() => void send({ ...base(), type: 'undo' })}
+          >
+            Undo last call{latest ? ` (${bingoBall(latest.number)})` : ''}
+          </Button>
+          <p>
+            Undo returns the last number to the pool and updates the display. Calls with recorded
+            winners cannot be undone.
+          </p>
           {retrying && (
             <Button disabled={busy} onClick={() => attempt.current && void send(attempt.current)}>
               Retry saved action

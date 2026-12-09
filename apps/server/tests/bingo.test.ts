@@ -58,6 +58,7 @@ async function command(
   input:
     | Omit<Extract<BingoCommand, { type: 'round' }>, 'version' | 'requestId'>
     | Omit<Extract<BingoCommand, { type: 'call' }>, 'version' | 'requestId'>
+    | Omit<Extract<BingoCommand, { type: 'undo' }>, 'version' | 'requestId'>
     | Omit<Extract<BingoCommand, { type: 'winner' }>, 'version' | 'requestId'>,
 ) {
   return service.execute(eventId, actor, {
@@ -151,6 +152,54 @@ test('manual calls persist exact numbers, deduplicate retries, reject duplicates
   );
 });
 
+test('undo preserves history, deduplicates concurrent retries, restores the pool and protects winners', async () => {
+  await command({ type: 'round', pattern: bingoPatterns[0]! });
+  await assert.rejects(command({ type: 'undo' }), /no calls to undo/);
+  await command({ type: 'call', number: 12 });
+  const before = await command({ type: 'call', number: 75 });
+  const undo: BingoCommand = { type: 'undo', requestId: randomUUID(), version: before.version };
+  const results = await Promise.all([
+    service.execute(eventId, actor, undo),
+    service.execute(eventId, actor, undo),
+  ]);
+  for (const result of results) {
+    assert.deepEqual(
+      result.calls.map((call) => call.number),
+      [12],
+    );
+    assert.equal(result.version, before.version + 1);
+  }
+  assert.equal((await db('bingo_calls').where('round_id', before.round!.id)).length, 2);
+  assert.deepEqual((await bingoService(db).state(eventId)).calls, results[0]!.calls);
+  assert.deepEqual((await service.state(eventId, true)).calls, results[0]!.calls);
+  await assert.rejects(
+    service.execute(eventId, actor, { ...undo, requestId: randomUUID() }),
+    /Bingo changed/,
+  );
+  await command({ type: 'call', number: 75 });
+  // A delayed retry must not reverse the newly called number.
+  assert.equal((await service.execute(eventId, actor, undo)).calls.length, 2);
+  await command({ type: 'undo' });
+  await command({ type: 'undo' });
+  await assert.rejects(command({ type: 'undo' }), /no calls to undo/);
+  for (let i = 0; i < 76; i++) {
+    await command({ type: 'call', number: 75 });
+    await command({ type: 'undo' });
+  }
+  // Fill the pool after corrections: random selection must include the reversed number.
+  for (let i = 0; i < 75; i++) await command({ type: 'call' });
+  const full = await service.state(eventId);
+  assert.equal(new Set(full.calls.map((call) => call.number)).size, 75);
+  await command({ type: 'winner', name: 'Undo protected winner', cardLabel: 'Prize' });
+  await assert.rejects(command({ type: 'undo' }), /recorded winner/);
+  const saved = await service.state(eventId);
+  assert.equal(saved.calls.length, 75);
+  assert.equal(saved.winners[0]!.lastBall, full.calls.at(-1)!.number);
+  await assert.rejects(db('bingo_call_reversals').update({ created_at: new Date() }), /immutable/);
+  await command({ type: 'round', pattern: bingoPatterns[1]! });
+  await assert.rejects(command({ type: 'undo' }), /no calls to undo/);
+});
+
 test('public Bingo is read-only, serialized without private fields, and active-event only; mutations require admin and CSRF', async () => {
   const response = await supertest(app.app).get(`/api/public/events/${code}/bingo`).expect(200);
   const state = response.body as BingoState;
@@ -177,6 +226,11 @@ test('public Bingo is read-only, serialized without private fields, and active-e
   await agent
     .post(`/api/bingo/${eventId}`)
     .set('X-CSRF-Token', csrf)
+    .send({ type: 'undo', requestId: randomUUID(), version: state.version })
+    .expect(403);
+  await agent
+    .post(`/api/bingo/${eventId}`)
+    .set('X-CSRF-Token', csrf)
     .send({ type: 'call', requestId: randomUUID(), version: state.version })
     .expect(403);
   await agent
@@ -191,6 +245,10 @@ test('public Bingo is read-only, serialized without private fields, and active-e
     .set('X-CSRF-Token', csrf)
     .send({ email: 'admin@example.test', password })
     .expect(200);
+  await admin
+    .post(`/api/bingo/${eventId}`)
+    .send({ type: 'undo', requestId: randomUUID(), version: state.version })
+    .expect(403);
   await admin
     .post(`/api/bingo/${eventId}`)
     .send({ type: 'call', requestId: randomUUID(), version: state.version })
@@ -208,5 +266,6 @@ test('public Bingo is read-only, serialized without private fields, and active-e
   await db('events').where('id', eventId).update({ status: 'archived' });
   await supertest(app.app).get(`/api/public/events/${code}/bingo`).expect(404);
   await assert.rejects(command({ type: 'call' }), /Activate/);
+  await assert.rejects(command({ type: 'undo' }), /Activate/);
   await assert.rejects(command({ type: 'round', pattern: bingoPatterns[0]! }), /Activate/);
 });

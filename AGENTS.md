@@ -68,3 +68,9 @@
   and picks; version checks reject stale edits, request IDs deduplicate picks, and only the
   server clock reveals results. Keep pending names pinned to the snapshot so exclusions
   cannot disclose the selected name. A list save starts a new round and retains pick history.
+- Audited raffle redraw requests preserve history and leave the wheel idle. Persist the pending
+  replacement chain, and start its replacement only on an explicit draw action. Name Picker
+  keeps picked names until the next roll's explicit keep/remove choice; never remove on reveal.
+- Finalizing judging keeps rankings hidden. Persist versioned admin reveal choices for third,
+  second, first and full results; serialize only the selected place publicly. Preserve ties.
+  Projector celebrations honor reduced motion and visibility, and do not replay on polling.

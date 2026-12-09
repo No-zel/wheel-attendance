@@ -2,7 +2,12 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import supertest from 'supertest';
-import { judgingResults, judgingSetupSchema, judgingBallotSchema } from '@wheel/shared';
+import {
+  judgingResults,
+  judgingSetupSchema,
+  judgingBallotSchema,
+  judgingRevealResults,
+} from '@wheel/shared';
 import { readEnv } from '../src/config/env.js';
 import { createDb, migrationConfig } from '../src/database/db.js';
 import { seedDevelopment } from '../src/database/seeds/development.js';
@@ -56,6 +61,15 @@ after(async () => {
 });
 
 test('weighted scores preserve exact ties and setup validates weights and duplicate names', () => {
+  const tied = [
+    { name: 'A', rank: 1, score: 9 },
+    { name: 'B', rank: 1, score: 9 },
+    { name: 'C', rank: 3, score: 8 },
+  ];
+  assert.deepEqual(judgingRevealResults(tied, 'hidden'), []);
+  assert.deepEqual(judgingRevealResults(tied, 'first'), tied.slice(0, 2));
+  assert.deepEqual(judgingRevealResults(tied, 'second'), []);
+  assert.deepEqual(judgingRevealResults(tied, 'third'), tied.slice(2));
   assert.equal(judgingBallotSchema.safeParse({ contestant: 0, scores: [1, 10] }).success, true);
   for (const score of [0, 11, 1.5, 100]) {
     assert.equal(judgingBallotSchema.safeParse({ contestant: 0, scores: [score] }).success, false);
@@ -116,6 +130,15 @@ test('private judging enforces roles, CSRF, immutable deduplicated scorecards, c
     .expect(200);
   await anonymous.get(`/api/judging/${eventId}`).expect(401);
   await staff.get(`/api/judging/${eventId}`).expect(403);
+  await staff
+    .post(`/api/judging/${eventId}/reveal`)
+    .set('X-CSRF-Token', (await staff.get('/api/auth/csrf')).body.csrfToken)
+    .send({ mode: 'first', version: 0 })
+    .expect(403);
+  await admin
+    .post(`/api/judging/${eventId}/reveal`)
+    .send({ mode: 'first', version: 0 })
+    .expect(403);
   const setup = {
     title: 'Dance Finals',
     contestants: ['Team A', 'Team B'],
@@ -148,6 +171,7 @@ test('private judging enforces roles, CSRF, immutable deduplicated scorecards, c
     .send({ contestant: 0, scores: [9, 8] })
     .expect(409);
   await service.transition(eventId, actor, 'open');
+  await assert.rejects(service.reveal(eventId, actor, { mode: 'all', version: 0 }), /Finalize/);
   await assert.rejects(service.transition(eventId, actor, 'close'), /Every judge/);
   await judge
     .post('/api/public/judging/score')
@@ -197,21 +221,49 @@ test('private judging enforces roles, CSRF, immutable deduplicated scorecards, c
     [70, 100],
   );
   await service.transition(eventId, actor, 'close');
-  assert.deepEqual((await service.state(eventId))!.results, [
-    { name: 'Team B', score: 9, rank: 1 },
-    { name: 'Team A', score: 8.4, rank: 2 },
-  ]);
+  assert.deepEqual((await service.state(eventId))!.results, []);
+  assert.equal((await service.state(eventId))!.reveal.mode, 'hidden');
   const hidden = await anonymous.get(`/api/public/judging/display/${code}`).expect(200);
   assert.deepEqual(hidden.body.results, []);
   assert.equal(hidden.body.judges, undefined);
   assert.equal(hidden.body.contestants, undefined);
   await assert.rejects(service.transition(eventId, actor, 'open'), /status changed/);
-  await service.transition(eventId, actor, 'publish');
+  await assert.rejects(
+    service.reveal(eventId, actor, { mode: 'third', version: 0 }),
+    /no contestant/,
+  );
+  await admin
+    .post(`/api/judging/${eventId}/reveal`)
+    .set('X-CSRF-Token', csrf)
+    .send({ mode: 'second', version: 0 })
+    .expect(200);
+  const secondPlace = (await anonymous.get(`/api/public/judging/display/${code}`).expect(200)).body;
+  assert.deepEqual(secondPlace.results, [{ name: 'Team A', score: 8.4, rank: 2 }]);
+  assert.equal(secondPlace.reveal.mode, 'second');
+  assert.ok(secondPlace.reveal.revealedAt);
+  assert.ok(!JSON.stringify(secondPlace).includes('Team B'));
+  assert.equal(secondPlace.availableRanks, undefined);
+  assert.deepEqual((await judgingService(db).publicState(code)).results, secondPlace.results);
+  await assert.rejects(
+    service.reveal(eventId, actor, { mode: 'first', version: 0 }),
+    /display changed/,
+  );
+  await service.reveal(eventId, actor, { mode: 'first', version: 1 });
+  assert.deepEqual((await service.publicState(code)).results, [
+    { name: 'Team B', score: 9, rank: 1 },
+  ]);
+  await service.reveal(eventId, actor, { mode: 'all', version: 2 });
   const published = await anonymous.get(`/api/public/judging/display/${code}`).expect(200);
   assert.equal(published.body.results[0].name, 'Team B');
+  assert.equal(published.body.results.length, 2);
+  assert.equal(published.body.reveal.mode, 'all');
   await service.submit(second, { contestant: 1, scores: [10, 10] });
   assert.equal((await db('judging_ballots').count('* as count').first())!.count, '4');
   await db('events').where('id', eventId).update({ status: 'archived' });
   await anonymous.get(`/api/public/judging/display/${code}`).expect(404);
   await assert.rejects(service.judgeState(second), /no longer available/);
+  await assert.rejects(
+    service.reveal(eventId, actor, { mode: 'first', version: 3 }),
+    /active event/,
+  );
 });

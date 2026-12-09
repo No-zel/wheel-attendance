@@ -34,7 +34,18 @@ export function bingoRepository(db: Knex) {
     round: (eventId: string) =>
       db<RoundRow>('bingo_rounds').where('event_id', eventId).orderBy('number', 'desc').first(),
     calls: (roundId: string) =>
-      db<CallRow>('bingo_calls').where('round_id', roundId).orderBy('ordinal'),
+      db<CallRow>('bingo_calls')
+        .where('round_id', roundId)
+        .whereNotIn('id', db('bingo_call_reversals').select('call_id'))
+        .orderBy('ordinal'),
+    nextOrdinal: async (roundId: string) =>
+      Number(
+        (await db('bingo_calls').where('round_id', roundId).max('ordinal as last').first())?.last ??
+          0,
+      ) + 1,
+    hasWinner: async (roundId: string, number: number) =>
+      !!(await db('bingo_winners').where({ round_id: roundId, last_ball: number }).first()),
+    reverseCall: (callId: string) => db('bingo_call_reversals').insert({ call_id: callId }),
     version: async (eventId: string) =>
       (
         await db<ActionRow>('bingo_actions')

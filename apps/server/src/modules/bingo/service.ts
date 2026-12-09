@@ -79,8 +79,14 @@ export function bingoService(db: Knex) {
             id: randomUUID(),
             round_id: round.id,
             number: input.number ?? available[randomInt(available.length)]!,
-            ordinal: calls.length + 1,
+            ordinal: await repo.nextOrdinal(round.id),
           });
+        } else if (input.type === 'undo') {
+          const latest = calls.at(-1);
+          if (!latest) throw new HttpError(409, 'There are no calls to undo in this round.');
+          if (await repo.hasWinner(round.id, latest.number))
+            throw new HttpError(409, 'Cannot undo a call with a recorded winner.');
+          await repo.reverseCall(latest.id);
         } else {
           if (!calls.length) throw new HttpError(409, 'Call a number before recording a winner.');
           await repo.addWinner({

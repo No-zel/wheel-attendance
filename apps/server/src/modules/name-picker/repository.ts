@@ -1,4 +1,5 @@
 import type { Knex } from 'knex';
+import type { NamePickerDecision } from '@wheel/shared';
 
 export interface PickerListRow {
   event_id: string;
@@ -20,9 +21,18 @@ export interface PickerDrawRow {
   animation_target: number;
   starts_at: Date;
   reveal_at: Date;
+  pick_decision: NamePickerDecision | null;
 }
 export function namePickerRepository(db: Knex) {
   return {
+    removed: async (eventId: string, listId: string): Promise<string[]> =>
+      (
+        await db('name_picker_removals as r')
+          .join('name_picker_draws as d', 'd.id', 'r.draw_id')
+          .where({ 'd.event_id': eventId, 'd.list_id': listId })
+          .select('d.names', 'd.winner_ordinal')
+      ).map((row) => row.names[row.winner_ordinal]),
+    remove: (drawId: string) => db('name_picker_removals').insert({ draw_id: drawId }),
     now: async () => (await db.raw('SELECT clock_timestamp() AS now')).rows[0].now as Date,
     list: (eventId: string) =>
       db<PickerListRow>('name_picker_lists').where('event_id', eventId).first(),

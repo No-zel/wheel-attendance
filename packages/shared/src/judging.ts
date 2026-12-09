@@ -39,6 +39,24 @@ export const judgingBallotSchema = z
 export type JudgingSetup = z.infer<typeof judgingSetupSchema>;
 export type JudgingBallot = z.infer<typeof judgingBallotSchema>;
 export type JudgingStatus = 'draft' | 'open' | 'closed' | 'published';
+export const judgingRevealModeSchema = z.enum(['hidden', 'third', 'second', 'first', 'all']);
+export type JudgingRevealMode = z.infer<typeof judgingRevealModeSchema>;
+export const judgingRevealSchema = z
+  .object({
+    mode: judgingRevealModeSchema.exclude(['hidden']),
+    version: z.number().int().min(0),
+  })
+  .strict();
+export interface JudgingReveal {
+  mode: JudgingRevealMode;
+  version: number;
+  revealedAt: string | null;
+}
+export function judgingRevealResults(results: JudgingResult[], mode: JudgingRevealMode) {
+  if (mode === 'all') return results;
+  const rank = { hidden: 0, third: 3, second: 2, first: 1 }[mode];
+  return results.filter((result) => result.rank === rank);
+}
 export interface JudgingResult {
   name: string;
   score: number;
@@ -51,6 +69,8 @@ export interface JudgingState {
   criteria: JudgingSetup['criteria'];
   judges: { id: string; name: string; submitted: number }[];
   results: JudgingResult[];
+  reveal: JudgingReveal;
+  availableRanks: number[];
 }
 export interface JudgeState {
   title: string;
@@ -64,6 +84,7 @@ export interface JudgingPublicState {
   title: string;
   status: JudgingStatus;
   results: JudgingResult[];
+  reveal: JudgingReveal;
 }
 
 // Tenths keep converted historical scores and ties exact before display rounding.

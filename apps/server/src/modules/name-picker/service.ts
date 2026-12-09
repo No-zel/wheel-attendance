@@ -1,4 +1,5 @@
 import { randomInt, randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import type { Knex } from 'knex';
 import {
   SPIN_DURATION_MS,
@@ -7,19 +8,20 @@ import {
   namePickerListSchema,
   type NamePickerAdminState,
   type NamePickerState,
+  type NamePickerDecision,
 } from '@wheel/shared';
 import type { z } from 'zod';
 import { lockEvent, assertEditable } from '../events/management.js';
 import { eventRepository } from '../events/repository.js';
 import { HttpError } from '../../middleware/errors.js';
 import { audit } from '../../utils/audit.js';
-import { namePickerRepository, type PickerListRow, type PickerDrawRow } from './repository.js';
+import { namePickerRepository, type PickerListRow } from './repository.js';
 
 export function namePickerService(db: Knex) {
-  function remaining(list: PickerListRow | undefined, draws: PickerDrawRow[]) {
+  function remaining(list: PickerListRow | undefined, removed: string[]) {
     if (!list) return [];
-    const picked = new Set(draws.map((draw) => draw.names[draw.winner_ordinal]!));
-    return list.remove_picked ? list.names.filter((name) => !picked.has(name)) : list.names;
+    const picked = new Set(removed);
+    return list.names.filter((name) => !picked.has(name));
   }
   async function read(
     eventId: string,
@@ -40,7 +42,10 @@ export function namePickerService(db: Knex) {
         serverTime: now.toISOString(),
         title: list?.title ?? 'Name Picker',
         // Never disclose a pending pick through a changed roster.
-        names: latest && !revealed ? latest.names : remaining(list, draws),
+        names:
+          latest && !revealed
+            ? latest.names
+            : remaining(list, list ? await repo.removed(eventId, list.list_id) : []),
         draw: latest
           ? {
               id: latest.id,
@@ -102,7 +107,13 @@ export function namePickerService(db: Knex) {
     });
     return read(eventId, true);
   }
-  async function pick(eventId: string, actor: string, requestId: string, version: number) {
+  async function pick(
+    eventId: string,
+    actor: string,
+    requestId: string,
+    version: number,
+    decision?: NamePickerDecision,
+  ) {
     await db.transaction(async (tx) => {
       const event = await lockEvent(tx, eventId),
         repo = namePickerRepository(tx),
@@ -111,7 +122,8 @@ export function namePickerService(db: Knex) {
         if (
           existing.event_id !== eventId ||
           existing.initiated_by !== actor ||
-          existing.list_version !== version
+          existing.list_version !== version ||
+          !isDeepStrictEqual(existing.pick_decision, decision ?? null)
         )
           throw new HttpError(409, 'This request key belongs to a different pick.');
         return;
@@ -125,7 +137,26 @@ export function namePickerService(db: Knex) {
         throw new HttpError(409, 'Wait for the current pick to finish.');
       if (!list || list.version !== version)
         throw new HttpError(409, 'Reload and save your name list before picking.');
-      const names = remaining(list, await repo.draws(eventId, list.list_id));
+      const previous = latest?.list_id === list.list_id ? latest : undefined;
+      if (decision && decision.drawId !== previous?.id)
+        throw new HttpError(409, 'The previous pick changed. Review the latest result.');
+      if (previous && list.remove_picked && !decision)
+        throw new HttpError(
+          409,
+          'Choose whether to remove the previous picked name before rolling again.',
+        );
+      if (decision?.remove && previous) {
+        await repo.remove(previous.id);
+        await audit(
+          tx,
+          actor,
+          eventId,
+          'name-picker.name-removed',
+          'name_picker_draw',
+          previous.id,
+        );
+      }
+      const names = remaining(list, await repo.removed(eventId, list.list_id));
       if (!names.length)
         throw new HttpError(409, 'Every name has been picked. Save the list to start a new round.');
       const id = randomUUID(),
@@ -136,6 +167,7 @@ export function namePickerService(db: Knex) {
         list_id: list.list_id,
         initiated_by: actor,
         request_id: requestId,
+        pick_decision: decision ?? null,
         list_version: version,
         names,
         winner_ordinal: randomInt(names.length),
