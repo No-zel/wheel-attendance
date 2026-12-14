@@ -111,12 +111,22 @@ test('judge QR opens a mobile scorecard and published winners reach the projecto
     await expect(display.getByText('Rhythm Collective', { exact: true })).toHaveCount(0);
     await expect(close).toBeEnabled();
     await close.click();
-    await expect(page.getByRole('button', { name: 'Reveal 3rd place', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Tease 3rd place', exact: true })).toBeVisible();
     await expect(page.locator('.judging-rankings')).toHaveCount(0);
     await page.screenshot({ path: '.local/qa/judging-admin.png', fullPage: true });
     await expect(display.getByText('Rhythm Collective', { exact: true })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Reveal 3rd place', exact: true }).click();
+    await page.getByRole('button', { name: 'Tease 3rd place', exact: true }).click();
     await expect(display.locator('.judging-reveal-suspense')).toBeVisible();
+    await expect(display.getByRole('heading', { name: 'Step Society', exact: true })).toHaveCount(
+      0,
+    );
+    await display.reload();
+    await expect(display.locator('.judging-reveal-suspense')).toBeVisible();
+    await expect(display.getByRole('heading', { name: 'Step Society', exact: true })).toHaveCount(
+      0,
+    );
+    await page.reload();
+    await page.getByRole('button', { name: 'Reveal 3rd place', exact: true }).click();
     await expect(display.getByRole('heading', { name: 'Step Society', exact: true })).toBeVisible();
     await expect(display.locator('.judging-winner-reveal')).toHaveAttribute('data-place', 'third');
     await expect(
@@ -130,6 +140,11 @@ test('judge QR opens a mobile scorecard and published winners reach the projecto
     await expect(display.locator('.judging-reveal-suspense')).toHaveCount(0);
     await expect(display.locator('.judging-reveal-confetti')).toHaveCount(0);
     await display.emulateMedia({ reducedMotion: 'reduce' });
+    await page.getByRole('button', { name: 'Tease 2nd place', exact: true }).click();
+    await expect(display.locator('.judging-reveal-suspense')).toBeVisible();
+    await expect(
+      display.getByRole('heading', { name: 'The Motion Crew', exact: true }),
+    ).toHaveCount(0);
     await page.getByRole('button', { name: 'Reveal 2nd place', exact: true }).click();
     await expect(
       display.getByRole('heading', { name: 'The Motion Crew', exact: true }),
@@ -140,12 +155,30 @@ test('judge QR opens a mobile scorecard and published winners reach the projecto
     await expect(display.locator('.judging-reveal-suspense')).toHaveCount(0);
     await expect(display.locator('.judging-reveal-confetti')).toHaveCount(0);
     await display.emulateMedia({ reducedMotion: 'no-preference' });
-    await page.getByRole('button', { name: 'Reveal 1st place winner', exact: true }).click();
+    await page.getByRole('button', { name: 'Tease Champion', exact: true }).click();
     await expect(display.locator('.judging-reveal-suspense')).toBeVisible();
+    const introBounds = await display.locator('.judging-reveal-stage').boundingBox();
+    // The teaser must never advance on a local timer.
+    await display.waitForTimeout(2200);
+    await expect(display.locator('.judging-reveal-suspense')).toBeVisible();
+    await expect(
+      display.getByRole('heading', { name: 'Rhythm Collective', exact: true }),
+    ).toHaveCount(0);
+    await page.getByRole('button', { name: 'Reveal Champion', exact: true }).click();
     await expect(
       display.getByRole('heading', { name: 'Rhythm Collective', exact: true }),
     ).toBeVisible();
     await expect(display.locator('.champion')).toContainText('9.00 / 10');
+    await expect(display.locator('.judging-reveal-place')).toHaveText('Champion');
+    const winnerBounds = await display.locator('.judging-reveal-stage').boundingBox();
+    expect(introBounds).not.toBeNull();
+    expect(winnerBounds).not.toBeNull();
+    expect(Math.abs(winnerBounds!.y - introBounds!.y)).toBeLessThan(1);
+    expect(Math.abs(winnerBounds!.height - introBounds!.height)).toBeLessThan(1);
+    await expect(display.locator('.judging-reveal-trophy')).toHaveCSS(
+      'animation-name',
+      'judging-trophy-glow',
+    );
     await expect(display.locator('.judging-reveal-confetti')).toBeVisible();
     await display.screenshot({ path: '.local/qa/judging-winner-reveal.png', fullPage: true });
     await page.getByRole('button', { name: 'Show full results', exact: true }).click();

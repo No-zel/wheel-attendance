@@ -1,5 +1,5 @@
 import type { Knex } from 'knex';
-import { SPIN_DURATION_MS, type EventSummary, type PublicEvent } from '@wheel/shared';
+import { type EventSummary, type PublicEvent } from '@wheel/shared';
 export interface EventRow {
   id: string;
   code: string;
@@ -37,8 +37,6 @@ export const eventSummary = (e: EventRow): EventSummary => ({
   excludePreviousWinners: e.exclude_previous_winners,
   eligibleDepartmentId: e.eligible_department_id,
   requireConfirmation: e.require_confirmation,
-  // The fixed presentation duration also applies to events saved with older timings.
-  spinDurationMs: SPIN_DURATION_MS,
   version: e.version,
 });
 export const publicEvent = (e: EventRow): PublicEvent => ({

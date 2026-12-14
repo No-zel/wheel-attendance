@@ -18,10 +18,11 @@ export async function registerAttendance(
   if (!actor && !photo) throw new HttpError(400, 'A photo or selfie is required.');
   const image = photo ? await sanitizeImage(photo) : null,
     key = digest(
-      JSON.stringify([
-        input.name.toLocaleLowerCase('en'),
-        input.department.toLocaleLowerCase('en'),
-      ]),
+      JSON.stringify(
+        'rosterId' in input
+          ? [input.rosterId]
+          : [input.name.toLocaleLowerCase('en'), input.department.toLocaleLowerCase('en')],
+      ),
     ),
     fingerprint = digest(JSON.stringify([key, photo ? digest(photo) : null, actor]));
   return db.transaction(async (tx) => {
@@ -42,25 +43,35 @@ export async function registerAttendance(
       throw new HttpError(409, 'Registration is closed.');
     if (!actor && !event.self_service_enabled)
       throw new HttpError(409, 'Self-registration is disabled. Please see the event team.');
-    const matches = await repository.duplicate(eventId, input);
-    if (
-      matches.length > 1 ||
-      matches.some((person) => person.attendanceId || person.status !== 'active')
-    )
-      throw new HttpError(
-        409,
-        'A registration with this name and department already exists. Please ask the event team to review it.',
-      );
-    const participantId = matches[0]?.id ?? (await repository.createIdentity(eventId, input)),
-      record = await repository.insert(
-        eventId,
-        participantId,
-        input,
-        key,
-        fingerprint,
-        image,
-        actor,
-      );
+    let participantId: string;
+    if ('rosterId' in input) {
+      const person = await repository.rosterEntry(eventId, input.rosterId);
+      if (!person)
+        throw new HttpError(409, 'This roster entry changed. Search for your name again.');
+      if (person.attendanceId)
+        throw new HttpError(409, 'Attendance is already recorded. Please see the event team.');
+      participantId = person.id;
+    } else {
+      const matches = await repository.duplicate(eventId, input);
+      if (
+        matches.length > 1 ||
+        matches.some((person) => person.attendanceId || person.status !== 'active')
+      )
+        throw new HttpError(
+          409,
+          'A registration with this name and department already exists. Please ask the event team to review it.',
+        );
+      participantId = matches[0]?.id ?? (await repository.createIdentity(eventId, input));
+    }
+    const record = await repository.insert(
+      eventId,
+      participantId,
+      input.requestId,
+      key,
+      fingerprint,
+      image,
+      actor,
+    );
     await audit(tx, actor, eventId, 'attendance.checked-in', 'participant', participantId, {
       attendanceId: record.id,
       method: actor ? 'staff_assisted' : 'self_service',

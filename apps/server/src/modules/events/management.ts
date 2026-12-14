@@ -34,7 +34,6 @@ const eventValues = (input: EventInput) => ({
   exclude_previous_winners: input.excludePreviousWinners,
   eligible_department_id: input.eligibleDepartmentId,
   require_confirmation: input.requireConfirmation,
-  spin_duration_ms: input.spinDurationMs,
 });
 export async function saveEvent(
   db: Knex,

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { PrizeSummary } from '@wheel/shared';
+import { SPIN_DURATION_MS, type PrizeSummary } from '@wheel/shared';
 import { Modal } from '../../components/ui/modal';
 import { Button } from '../../components/ui/button';
 import { api } from '../../services/api';
@@ -32,6 +32,7 @@ export function PrizeEditor({
           category: f.get('category'),
           quantity: Number(f.get('quantity')),
           drawOrder: Number(f.get('drawOrder')),
+          spinDurationMs: Number(f.get('spinDuration')) * 1000,
           allowPreviousWinners: f.has('allowPreviousWinners'),
           status: f.get('status'),
         }),
@@ -93,6 +94,19 @@ export function PrizeEditor({
               defaultValue={prize?.drawOrder ?? 0}
               required
             />
+          </label>
+          <label>
+            Spin duration (seconds)
+            <input
+              name="spinDuration"
+              type="number"
+              min={5}
+              max={30}
+              step={1}
+              defaultValue={(prize?.spinDurationMs ?? SPIN_DURATION_MS) / 1000}
+              required
+            />
+            <small>5–30 seconds, including the final slowdown.</small>
           </label>
         </div>
         <label>

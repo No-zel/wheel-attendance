@@ -20,8 +20,13 @@ import { AttendanceWorkspace } from './features/attendance/AttendanceWorkspace';
 import { Prizes } from './features/prizes/PrizesWorkspace';
 import { WheelWorkspace } from './features/raffle/WheelWorkspace';
 import { NamePickerWorkspace } from './features/name-picker/NamePickerWorkspace';
+import {
+  QuestionGameWorkspace,
+  QuestionGameProjector,
+} from './features/question-game/QuestionGame';
 import { BingoWorkspace, BingoProjector } from './features/bingo/Bingo';
 import { JudgingWorkspace, JudgePhone, JudgingProjector } from './features/judging/Judging';
+import { AudienceVotePhone } from './features/judging/AudienceVoting';
 import { WinnersWorkspace } from './features/raffle/WinnersWorkspace';
 import { Settings } from './pages/Settings';
 import { Planned } from './pages/Planned';
@@ -86,6 +91,7 @@ function App() {
           <Route path="prizes" element={<Prizes />} />
           <Route path="wheel" element={<WheelWorkspace />} />
           <Route path="name-picker" element={<NamePickerWorkspace />} />
+          <Route path="question-game" element={<QuestionGameWorkspace />} />
           <Route path="bingo" element={<BingoWorkspace />} />
           <Route path="judging" element={<JudgingWorkspace />} />
           <Route path="winners" element={<WinnersWorkspace />} />
@@ -108,9 +114,13 @@ function App() {
       <Route path="/attendance/:eventCode" element={<PublicEvent />} />
       <Route path="/display/:eventCode" element={<PresentationPage />} />
       <Route path="/display/name-picker/:eventCode" element={<PresentationPage namePicker />} />
+      <Route path="/display/question-game/:eventCode" element={<QuestionGameProjector />} />
       <Route path="/display/bingo/:eventCode" element={<BingoProjector />} />
+      <Route path="/display/judging" element={<JudgingProjector />} />
       <Route path="/display/judging/:eventCode" element={<JudgingProjector />} />
       <Route path="/judge" element={<JudgePhone />} />
+      <Route path="/vote" element={<AudienceVotePhone />} />
+      <Route path="/vote/:eventCode" element={<AudienceVotePhone />} />
       <Route
         path="*"
         element={

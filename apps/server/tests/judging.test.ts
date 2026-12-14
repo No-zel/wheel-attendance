@@ -235,7 +235,28 @@ test('private judging enforces roles, CSRF, immutable deduplicated scorecards, c
   await admin
     .post(`/api/judging/${eventId}/reveal`)
     .set('X-CSRF-Token', csrf)
-    .send({ mode: 'second', version: 0 })
+    .send({ mode: 'second', action: 'reveal', version: 0 })
+    .expect(409);
+  await admin
+    .post(`/api/judging/${eventId}/reveal`)
+    .set('X-CSRF-Token', csrf)
+    .send({ mode: 'second', action: 'tease', version: 0 })
+    .expect(200);
+  const teaser = await judgingService(db).publicState(code);
+  assert.equal(teaser.reveal.phase, 'teasing');
+  assert.equal(teaser.reveal.revealedAt, null);
+  assert.deepEqual(teaser.results, []);
+  assert.deepEqual((await service.state(eventId))!.results, []);
+  await service.reveal(eventId, actor, { mode: 'second', action: 'tease', version: 1 });
+  assert.equal((await service.state(eventId))!.reveal.version, 1);
+  await assert.rejects(
+    service.reveal(eventId, actor, { mode: 'first', version: 1 }),
+    /Start the teaser/,
+  );
+  await admin
+    .post(`/api/judging/${eventId}/reveal`)
+    .set('X-CSRF-Token', csrf)
+    .send({ mode: 'second', action: 'reveal', version: 1 })
     .expect(200);
   const secondPlace = (await anonymous.get(`/api/public/judging/display/${code}`).expect(200)).body;
   assert.deepEqual(secondPlace.results, [{ name: 'Team A', score: 8.4, rank: 2 }]);
@@ -248,11 +269,13 @@ test('private judging enforces roles, CSRF, immutable deduplicated scorecards, c
     service.reveal(eventId, actor, { mode: 'first', version: 0 }),
     /display changed/,
   );
-  await service.reveal(eventId, actor, { mode: 'first', version: 1 });
+  await service.reveal(eventId, actor, { mode: 'first', action: 'tease', version: 2 });
+  assert.deepEqual((await service.publicState(code)).results, []);
+  await service.reveal(eventId, actor, { mode: 'first', version: 3 });
   assert.deepEqual((await service.publicState(code)).results, [
     { name: 'Team B', score: 9, rank: 1 },
   ]);
-  await service.reveal(eventId, actor, { mode: 'all', version: 2 });
+  await service.reveal(eventId, actor, { mode: 'all', version: 4 });
   const published = await anonymous.get(`/api/public/judging/display/${code}`).expect(200);
   assert.equal(published.body.results[0].name, 'Team B');
   assert.equal(published.body.results.length, 2);

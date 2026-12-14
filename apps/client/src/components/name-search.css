@@ -1,0 +1,51 @@
+.name-search,
+.name-search label {
+  display: grid;
+  width: 100%;
+  gap: 8px;
+}
+.name-search {
+  position: relative;
+}
+.name-search label {
+  margin-bottom: 0;
+}
+.name-suggestions {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.name-suggestions {
+  display: none;
+  position: absolute;
+  z-index: 2;
+  inset: 100% 0 auto;
+  max-height: 220px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-top: 0;
+  border-radius: 0 0 8px 8px;
+  background: var(--surface);
+  box-shadow: 0 8px 18px rgb(0 0 0 / 12%);
+}
+.name-search[data-suggestions-open] .name-suggestions {
+  display: block;
+}
+.name-search[data-suggestions-open]:has(.name-suggestions) input {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.name-suggestions button {
+  display: block;
+  width: 100%;
+  padding: 10px 12px;
+  text-align: left;
+}
+.name-suggestions button:hover,
+.name-suggestions button:focus-visible {
+  background: var(--background);
+}
+.name-suggestions small {
+  margin-left: 8px;
+  color: var(--muted-foreground);
+}

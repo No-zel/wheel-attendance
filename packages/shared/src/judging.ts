@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { AudienceAdminState, AudiencePublicState } from './audience-voting.js';
 
 const names = z
   .array(z.string().trim().min(1).max(100))
@@ -44,11 +45,13 @@ export type JudgingRevealMode = z.infer<typeof judgingRevealModeSchema>;
 export const judgingRevealSchema = z
   .object({
     mode: judgingRevealModeSchema.exclude(['hidden']),
+    action: z.enum(['tease', 'reveal']).default('reveal'),
     version: z.number().int().min(0),
   })
   .strict();
 export interface JudgingReveal {
   mode: JudgingRevealMode;
+  phase: 'teasing' | 'revealed';
   version: number;
   revealedAt: string | null;
 }
@@ -63,6 +66,7 @@ export interface JudgingResult {
   rank: number;
 }
 export interface JudgingState {
+  audience: AudienceAdminState;
   title: string;
   status: JudgingStatus;
   contestants: string[];
@@ -81,6 +85,8 @@ export interface JudgeState {
   ballots: JudgingBallot[];
 }
 export interface JudgingPublicState {
+  eventCode: string;
+  audience: AudiencePublicState;
   title: string;
   status: JudgingStatus;
   results: JudgingResult[];

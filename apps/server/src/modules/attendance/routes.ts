@@ -3,7 +3,7 @@ import type { Knex } from 'knex';
 import { z } from 'zod';
 import rateLimit from 'express-rate-limit';
 import multer from 'multer';
-import { registrationInputSchema } from '@wheel/shared';
+import { registrationInputSchema, registrationRosterSearchSchema } from '@wheel/shared';
 import { requireRoles } from '../../middleware/security.js';
 import { HttpError } from '../../middleware/errors.js';
 import { audit } from '../../utils/audit.js';
@@ -27,6 +27,24 @@ const publicSchema = z.union([
 ]);
 export function publicAttendanceRoutes(db: Knex, notify: Notify) {
   const router = Router();
+  router.post(
+    '/:code/roster',
+    rateLimit({ windowMs: 60000, limit: 300, standardHeaders: 'draft-8', legacyHeaders: false }),
+    async (req, res) => {
+      const code = z.string().min(1).max(80).parse(req.params.code),
+        { name } = registrationRosterSearchSchema.parse(req.body);
+      const matches = await db.transaction(
+        async (tx) => {
+          const event = await eventRepository(tx).byCode(code);
+          if (!event?.registration_open || !event.self_service_enabled)
+            throw new HttpError(404, 'Self-registration is unavailable.');
+          return attendanceRepository(tx).rosterMatches(event.id, name);
+        },
+        { isolationLevel: 'repeatable read', readOnly: true },
+      );
+      res.json(matches);
+    },
+  );
   router.post(
     '/:code/register',
     rateLimit({
@@ -239,6 +257,7 @@ export function attendanceRoutes(db: Knex, notify: Notify) {
         'a.method',
         's.name as station',
         'u.name as recorded_by',
+        'ep.group_name',
       )
       .orderBy('p.last_name');
     const headers = [
@@ -252,6 +271,7 @@ export function attendanceRoutes(db: Knex, notify: Notify) {
       'Method',
       'Station',
       'Recorded by',
+      'Group',
     ];
     const lines = rows.map((r) =>
       [
@@ -271,6 +291,7 @@ export function attendanceRoutes(db: Knex, notify: Notify) {
         r.method,
         r.station,
         r.recorded_by,
+        r.group_name,
       ]
         .map(csvCell)
         .join(','),

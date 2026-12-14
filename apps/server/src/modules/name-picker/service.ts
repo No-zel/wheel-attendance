@@ -66,6 +66,7 @@ export function namePickerService(db: Knex) {
           names: list?.names ?? [],
           removePicked: list?.remove_picked ?? true,
           version: list?.version ?? 0,
+          spinDurationMs: list?.spin_duration_ms ?? SPIN_DURATION_MS,
         },
         history: (await repo.history(eventId, now)).map((draw) => ({
           id: draw.id,
@@ -95,6 +96,7 @@ export function namePickerService(db: Knex) {
         event_id: eventId,
         list_id: randomUUID(),
         title: input.title,
+        spin_duration_ms: input.spinDurationMs,
         names,
         remove_picked: input.removePicked,
         version: (list?.version ?? 0) + 1,
@@ -103,6 +105,7 @@ export function namePickerService(db: Knex) {
         title: input.title,
         count: names.length,
         removePicked: input.removePicked,
+        spinDurationMs: input.spinDurationMs,
       });
     });
     return read(eventId, true);
@@ -174,7 +177,7 @@ export function namePickerService(db: Knex) {
         animation_target: randomInt(names.length),
         starts_at: startsAt,
         // The shared wheel uses the remaining time to brake onto the verified name.
-        reveal_at: new Date(startsAt.getTime() + SPIN_DURATION_MS - WHEEL_SETTLE_MS),
+        reveal_at: new Date(startsAt.getTime() + list.spin_duration_ms - WHEEL_SETTLE_MS),
       });
       await audit(tx, actor, eventId, 'name-picker.started', 'name_picker_draw', id, {
         count: names.length,

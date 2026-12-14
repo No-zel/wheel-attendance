@@ -1,10 +1,5 @@
 import { useState } from 'react';
-import {
-  importFields,
-  type ImportField,
-  type ImportPreview,
-  type ParticipantInput,
-} from '@wheel/shared';
+import { importFields, type ImportField, type ImportPreview } from '@wheel/shared';
 import { Modal } from '../../components/ui/modal';
 import { Button } from '../../components/ui/button';
 import { api } from '../../services/api';
@@ -74,9 +69,9 @@ export function ImportDialog({ eventId, onClose }: { eventId: string; onClose: (
     setPending(true);
     setError('');
     try {
-      const rows = preview.rows
-        .filter((r) => r.state === 'ready' || r.state === 'assign')
-        .map((r) => r.data as ParticipantInput);
+      const rows = preview.rows.flatMap(({ state, data }) =>
+        data && state !== 'invalid' && state !== 'duplicate' ? [data] : [],
+      );
       await api('/participants/import/commit', {
         method: 'POST',
         body: JSON.stringify({ eventId, rows }),
@@ -109,7 +104,7 @@ export function ImportDialog({ eventId, onClose }: { eventId: string; onClose: (
             </label>
             <p className="muted">
               Header row required. Maximum 2 MB, 2,000 participants and 30 columns. XLSX uses the
-              first worksheet. Keep Employee IDs as text to preserve leading zeros.
+              first worksheet. Employee ID is optional. Keep IDs as text to preserve leading zeros.
             </p>
             <div className="modal-actions">
               <Button disabled={pending}>{pending ? 'Reading…' : 'Read file'}</Button>
@@ -131,6 +126,7 @@ export function ImportDialog({ eventId, onClose }: { eventId: string; onClose: (
                       middleName: 'Middle name',
                       lastName: 'Last name',
                       department: 'Department',
+                      group: 'Group',
                       position: 'Position',
                       status: 'Status',
                     }[field]
@@ -174,9 +170,8 @@ export function ImportDialog({ eventId, onClose }: { eventId: string; onClose: (
         ) : (
           <>
             <div className="notice">
-              {preview.ready} rows ready · {preview.rejected} excluded. Existing employees will be
-              assigned without updating their master profile. Duplicate and invalid rows are
-              excluded; nothing is saved until you import.
+              {preview.ready} rows ready · {preview.rejected} excluded. Review new assignments and
+              event group updates before importing.
             </div>
             <div className="import-preview table-scroll">
               <table>
@@ -185,6 +180,8 @@ export function ImportDialog({ eventId, onClose }: { eventId: string; onClose: (
                     <th>ROW</th>
                     <th>PARTICIPANT</th>
                     <th>EMPLOYEE ID</th>
+                    <th>DEPARTMENT</th>
+                    <th>GROUP</th>
                     <th>RESULT</th>
                     <th>DETAILS</th>
                   </tr>
@@ -196,8 +193,10 @@ export function ImportDialog({ eventId, onClose }: { eventId: string; onClose: (
                       <td>
                         {row.data ? `${row.data.firstName} ${row.data.lastName}` : 'Invalid data'}
                       </td>
-                      <td>{row.data?.employeeId ?? 'Guest'}</td>
-                      <td>{row.state}</td>
+                      <td>{row.data?.employeeId ?? 'No ID'}</td>
+                      <td>{row.data?.department || '—'}</td>
+                      <td>{row.data?.group || '—'}</td>
+                      <td>{row.state === 'update-group' ? 'Update group' : row.state}</td>
                       <td className="wrap-cell">{row.issues.join(' ')}</td>
                     </tr>
                   ))}

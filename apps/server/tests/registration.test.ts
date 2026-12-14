@@ -221,6 +221,69 @@ test('an existing assigned guest can register directly without duplicating the g
     1,
   );
 });
+test('roster search finds employees without IDs and registration links the selected event entry', async () => {
+  await admin.agent
+    .post('/api/participants/import/commit')
+    .set('X-CSRF-Token', admin.csrf)
+    .send({
+      eventId,
+      rows: ['Operations', 'People'].map((department) => ({
+        firstName: 'Morgan',
+        lastName: 'Roster',
+        department,
+      })),
+    })
+    .expect(201);
+  const matches = await guest.agent
+    .post('/api/public/attendance/christmas-2026/roster')
+    .set('X-CSRF-Token', guest.csrf)
+    .send({ name: 'rOsTeR' })
+    .expect(200);
+  assert.deepEqual(
+    matches.body.map((row: { name: string; department: string }) => [row.name, row.department]),
+    [
+      ['Morgan Roster', 'Operations'],
+      ['Morgan Roster', 'People'],
+    ],
+  );
+  const [operations, people] = matches.body;
+  const requestId = randomUUID();
+  const submit = (id: string, retryId = requestId) =>
+    guest.agent
+      .post('/api/public/attendance/christmas-2026/register')
+      .set('X-CSRF-Token', guest.csrf)
+      .field('requestId', retryId)
+      .field('rosterId', id)
+      .attach('photo', photo, { filename: 'selfie.jpg', contentType: 'image/jpeg' });
+  await submit(randomUUID(), randomUUID()).expect(409);
+  await submit(people.id).expect(201);
+  await submit(people.id).expect(200);
+  const key = { event_id: eventId, participant_id: people.id };
+  const attendance = await db('attendance').where(key).first();
+  assert.equal(attendance.status, 'present');
+  const importBody = {
+    eventId,
+    rows: [{ firstName: 'Morgan', lastName: 'Roster', department: 'People', group: 'Team 2' }],
+  };
+  const preview = await admin.agent
+    .post('/api/participants/import/preview')
+    .set('X-CSRF-Token', admin.csrf)
+    .send(importBody)
+    .expect(200);
+  assert.equal(preview.body.rows[0].state, 'update-group');
+  await admin.agent
+    .post('/api/participants/import/commit')
+    .set('X-CSRF-Token', admin.csrf)
+    .send(importBody)
+    .expect(201);
+  assert.equal((await db('event_participants').where(key).first()).group_name, 'Team 2');
+  assert.equal((await db('attendance').where(key).first()).id, attendance.id);
+  assert.equal(
+    await db('attendance').where({ event_id: eventId, participant_id: operations.id }).first(),
+    undefined,
+  );
+});
+
 test('public arrival notices contain no identities and are emitted once after commit, never for retries', async () => {
   const socket = connect(`http://127.0.0.1:${(app.server.address() as AddressInfo).port}`, {
       autoConnect: false,

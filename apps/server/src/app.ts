@@ -36,6 +36,14 @@ import { bingoService } from './modules/bingo/service.js';
 import { bingoRoutes } from './modules/bingo/routes.js';
 import { judgingService } from './modules/judging/service.js';
 import { judgingRoutes, publicJudgingRoutes } from './modules/judging/routes.js';
+import { audienceVotingService } from './modules/audience-voting/service.js';
+import {
+  audienceVotingRoutes,
+  publicAudienceVotingRoutes,
+} from './modules/audience-voting/routes.js';
+
+import { questionGameService } from './modules/question-game/service.js';
+import { questionGameRoutes } from './modules/question-game/routes.js';
 
 export function createApplication(env: Env, db: Knex) {
   const app = express();
@@ -78,7 +86,9 @@ export function createApplication(env: Env, db: Knex) {
   const raffle = raffleService(db, notify);
   const namePicker = namePickerService(db);
   const bingo = bingoService(db);
+  const questionGame = questionGameService(db);
   const judging = judgingService(db);
+  const audienceVoting = audienceVotingService(db);
   app.disable('x-powered-by');
   if (env.TRUST_PROXY) app.set('trust proxy', 1);
   app.use(pinoHttp({ logger }));
@@ -187,9 +197,19 @@ export function createApplication(env: Env, db: Knex) {
   app.use('/api/prizes', requireUser(auth), prizeRoutes(db, notify));
   app.use('/api/raffle', requireUser(auth), raffleRoutes(raffle));
   app.use('/api/name-picker', requireUser(auth), namePickerRoutes(namePicker));
+  app.use('/api/question-game', requireUser(auth), questionGameRoutes(questionGame));
+  app.get('/api/public/events/:code/question-game', async (req, res) => {
+    const event = await eventRepository(db).byCode(
+      z.string().min(1).max(80).parse(req.params.code),
+    );
+    if (!event) throw new HttpError(404, 'This event is unavailable.');
+    res.json(await questionGame.publicState(event.id));
+  });
   app.use('/api/bingo', requireUser(auth), bingoRoutes(bingo));
   app.use('/api/judging', requireUser(auth), judgingRoutes(judging));
   app.use('/api/public/judging', publicJudgingRoutes(judging));
+  app.use('/api/audience-voting', requireUser(auth), audienceVotingRoutes(audienceVoting));
+  app.use('/api/public/audience-voting', publicAudienceVotingRoutes(audienceVoting));
   app.get('/api/public/events/:code/bingo', async (req, res) => {
     const event = await eventRepository(db).byCode(
       z.string().min(1).max(80).parse(req.params.code),

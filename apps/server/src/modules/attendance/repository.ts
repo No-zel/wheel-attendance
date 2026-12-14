@@ -1,8 +1,13 @@
 import type { Knex } from 'knex';
-import type { RegistrationInput } from '@wheel/shared';
+import type { ManualRegistrationInput, RegistrationRosterMatch } from '@wheel/shared';
 
 export function attendanceRepository(db: Knex) {
   const fullName = "trim(concat_ws(' ', p.first_name, nullif(p.middle_name,''), p.last_name))";
+  const normalizedName = `trim(regexp_replace(${fullName}, '[[:space:]]+', ' ', 'g'))`;
+  const roster = (eventId: string) =>
+    db('event_participants as ep')
+      .join('participants as p', 'p.id', 'ep.participant_id')
+      .where({ 'ep.event_id': eventId, 'p.status': 'active' });
   return {
     departments: () => db('departments').select('id', 'name').orderBy('name'),
     byRequest: (eventId: string, requestId: string) =>
@@ -10,7 +15,30 @@ export function attendanceRepository(db: Knex) {
         .where({ event_id: eventId, registration_request_id: requestId })
         .select('checked_in_at', 'status', 'registration_fingerprint')
         .first(),
-    duplicate: (eventId: string, input: RegistrationInput) =>
+    rosterMatches: (eventId: string, name: string) =>
+      roster(eventId)
+        .leftJoin('departments as d', 'd.id', 'p.department_id')
+        .whereRaw(`${normalizedName} ILIKE ? ESCAPE '\\'`, [`%${name.replace(/[\\%_]/g, '\\$&')}%`])
+        .select<RegistrationRosterMatch[]>(
+          'p.id',
+          db.raw(`${normalizedName} AS name`),
+          'd.name as department',
+        )
+        .orderBy(['name', 'department', 'p.id'])
+        .limit(8),
+    rosterEntry: (eventId: string, participantId: string) =>
+      roster(eventId)
+        .leftJoin('attendance as a', function () {
+          this.on('a.event_id', '=', 'ep.event_id').andOn(
+            'a.participant_id',
+            '=',
+            'ep.participant_id',
+          );
+        })
+        .where('p.id', participantId)
+        .select('p.id', 'a.id as attendanceId')
+        .first(),
+    duplicate: (eventId: string, input: ManualRegistrationInput) =>
       db('event_participants as ep')
         .join('participants as p', 'p.id', 'ep.participant_id')
         .leftJoin('departments as d', 'd.id', 'p.department_id')
@@ -28,7 +56,7 @@ export function attendanceRepository(db: Knex) {
         .whereRaw('lower(d.name) = lower(?)', [input.department])
         .select('p.id', 'p.status', 'a.id as attendanceId')
         .limit(2),
-    createIdentity: async (eventId: string, input: RegistrationInput) => {
+    createIdentity: async (eventId: string, input: ManualRegistrationInput) => {
       await db.raw('INSERT INTO departments(name) VALUES (?) ON CONFLICT DO NOTHING', [
         input.department,
       ]);
@@ -45,7 +73,7 @@ export function attendanceRepository(db: Knex) {
     insert: async (
       eventId: string,
       participantId: string,
-      input: RegistrationInput,
+      requestId: string,
       key: string,
       fingerprint: string,
       photo: Buffer | null,
@@ -59,7 +87,7 @@ export function attendanceRepository(db: Knex) {
             method: actor ? 'staff_assisted' : 'self_service',
             recorded_by: actor,
             photo_data: photo,
-            registration_request_id: input.requestId,
+            registration_request_id: requestId,
             registration_key: key,
             registration_fingerprint: fingerprint,
           })
@@ -79,6 +107,13 @@ export function attendanceRepository(db: Knex) {
     ) => {
       const query = db('attendance as a')
         .join('participants as p', 'p.id', 'a.participant_id')
+        .join('event_participants as ep', function () {
+          this.on('ep.event_id', '=', 'a.event_id').andOn(
+            'ep.participant_id',
+            '=',
+            'a.participant_id',
+          );
+        })
         .leftJoin('departments as d', 'd.id', 'p.department_id')
         .where('a.event_id', eventId);
       if (search)
@@ -94,6 +129,7 @@ export function attendanceRepository(db: Knex) {
           'a.id as attendanceId',
           db.raw(`${fullName} as name`),
           'd.name as department',
+          'ep.group_name as group',
           'a.checked_in_at as checkedInAt',
           'a.status',
           'a.method',
@@ -109,6 +145,7 @@ export function attendanceRepository(db: Knex) {
           attendanceId: row.attendanceId,
           name: row.name,
           department: row.department,
+          group: row.group,
           checkedInAt: row.checkedInAt.toISOString(),
           status: row.status,
           method: row.method,

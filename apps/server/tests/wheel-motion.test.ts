@@ -1,6 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SPIN_DURATION_MS, eventInputSchema, type RaffleDraw } from '@wheel/shared';
+import {
+  SPIN_DURATION_MS,
+  spinDurationSchema,
+  prizeInputSchema,
+  namePickerListSchema,
+  type RaffleDraw,
+} from '@wheel/shared';
 import {
   wheelMotion,
   settleRotation,
@@ -108,10 +114,13 @@ test('winner braking matches the running speed and only decelerates', () => {
   }
 });
 
-test('spin timing is fixed at five seconds including verified braking', () => {
+test('spin durations default to five seconds and validate whole seconds including braking', () => {
   assert.equal(SPIN_DURATION_MS, 5000);
-  assert.equal(eventInputSchema.shape.spinDurationMs.parse(undefined), 5000);
-  assert.equal(eventInputSchema.shape.spinDurationMs.safeParse(8000).success, false);
-  assert.equal(eventInputSchema.shape.spinDurationMs.safeParse(3000).success, false);
+  assert.equal(prizeInputSchema.shape.spinDurationMs.parse(undefined), 5000);
+  assert.equal(namePickerListSchema.shape.spinDurationMs.parse(undefined), 5000);
+  for (const duration of [5000, 8000, 30000])
+    assert.equal(spinDurationSchema.parse(duration), duration);
+  for (const duration of [0, 3000, 5500, 31000])
+    assert.equal(spinDurationSchema.safeParse(duration).success, false);
   assert.equal(wheelSettleMs, 2500);
 });

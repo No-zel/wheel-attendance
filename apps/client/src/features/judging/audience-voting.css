@@ -1,0 +1,284 @@
+.audience-controls > p,
+.audience-reveal-controls > p {
+  color: var(--muted-foreground);
+  line-height: 1.7;
+}
+.audience-controls {
+  margin-top: 24px;
+}
+.audience-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  margin: 20px 0;
+}
+.audience-status > strong {
+  font-size: 22px;
+  color: var(--primary);
+}
+.audience-status > span {
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+}
+.audience-qr {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 24px;
+  padding: 24px;
+  margin-top: 24px;
+  border-radius: 16px;
+  background: #f2ecdf;
+  color: #38251d;
+  text-align: left;
+}
+.audience-qr img {
+  display: block;
+  width: 200px;
+  height: 200px;
+  max-width: 100%;
+  border-radius: 12px;
+}
+.audience-qr h2 {
+  margin: 10px 0;
+}
+.audience-qr p {
+  line-height: 1.7;
+}
+.audience-qr a {
+  text-decoration: underline;
+  font-weight: 600;
+}
+.audience-reveal-controls {
+  margin-top: 24px;
+  padding-top: 24px;
+  border-top: 1px solid var(--border);
+}
+.audience-reveal-controls h3 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 18px;
+}
+.audience-admin-winners {
+  list-style: none;
+  padding: 0;
+  margin: 20px 0 0;
+}
+.audience-admin-winners li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 14px;
+  background: #eddfb8;
+  border-radius: 10px;
+  margin-top: 8px;
+}
+.audience-admin-winners strong {
+  flex: 1;
+}
+.audience-nominations {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  margin-top: 20px;
+}
+.audience-nominee-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  width: 100%;
+}
+.audience-nominee-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid var(--border);
+}
+.audience-phone {
+  min-height: 100dvh;
+  padding: 36px 20px 60px;
+  background: #faf6ee;
+  color: #38251d;
+}
+.audience-phone > header,
+.audience-phone > section,
+.audience-phone > form,
+.audience-phone > p {
+  max-width: 520px;
+  margin-left: auto;
+  margin-right: auto;
+}
+.audience-phone > header {
+  text-align: center;
+  margin-bottom: 30px;
+}
+.audience-phone h1 {
+  font-family: 'Playfair Display', serif;
+  font-size: clamp(32px, 8vw, 44px);
+  line-height: 1.15;
+  margin: 16px 0;
+  color: #561c24;
+}
+.audience-phone h2 {
+  font-size: 22px;
+  font-weight: 600;
+  margin: 0 0 12px;
+}
+.audience-phone p {
+  line-height: 1.7;
+  color: #80695d;
+}
+.audience-phone-mark {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  margin: 0 auto 20px;
+  border-radius: 20px;
+  background: #561c24;
+  color: #edcd8d;
+}
+.audience-ballot,
+.audience-vote-thanks {
+  padding: 24px;
+  background: #fffcf7;
+  border: 1px solid #e4d8c7;
+  border-radius: 18px;
+  margin-bottom: 24px;
+}
+.audience-ballot {
+  display: grid;
+  gap: 18px;
+}
+.audience-nominations .name-search input,
+.audience-ballot .name-search input,
+.audience-ballot button {
+  min-height: 48px;
+  width: 100%;
+}
+.audience-photo-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 125px), 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.audience-photo-choices legend {
+  margin-bottom: 8px;
+  font-weight: 600;
+}
+.audience-photo-choice {
+  position: relative;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  min-width: 0;
+  overflow: hidden;
+  background: #fffaf3;
+  border: 1px solid #e4d8c7;
+  border-radius: 12px;
+  cursor: pointer;
+}
+.audience-photo-choice:has(input:checked) {
+  border-color: #782137;
+  background: #f6e9e9;
+}
+.audience-photo-choice input {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  accent-color: #782137;
+  box-shadow: 0 0 0 4px #fffcf7;
+  border-radius: 50%;
+}
+.audience-nominee-portrait {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 4 / 5;
+  overflow: hidden;
+  background: #eee4d6;
+  color: #80695d;
+}
+.audience-nominee-portrait img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 35%;
+}
+.audience-nominee-name {
+  padding: 10px 12px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.audience-ballot p {
+  margin: 0;
+}
+.audience-vote-thanks {
+  text-align: center;
+}
+.audience-vote-thanks > svg {
+  margin: 0 auto 18px;
+  color: #4d6840;
+}
+.audience-voting-notice {
+  padding: 18px;
+  border: 1px solid #e4d8c7;
+  border-radius: 12px;
+  text-align: center;
+}
+.judging-audience-winners {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 20px;
+}
+.judging-audience-winners li {
+  display: grid;
+  gap: 20px;
+}
+.judging-audience-winners h2 {
+  font-family: 'Playfair Display', serif;
+  font-size: clamp(36px, 6vw, 88px);
+  color: #fff5d6;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.judging-audience-winners p {
+  font-size: clamp(18px, 2.5vw, 32px);
+  color: #edcd8d;
+  margin: 0;
+}
+.judging-projector .audience-qr {
+  max-width: 1000px;
+  margin: 32px auto;
+  background: #173c35;
+  color: #fff5d6;
+  border: 1px solid #e4c67f66;
+}
+.judging-projector .audience-qr img {
+  width: clamp(240px, 32vw, 400px);
+  height: auto;
+  aspect-ratio: 1;
+}
+@media (max-width: 650px) {
+  .audience-qr {
+    grid-template-columns: 1fr;
+    text-align: center;
+  }
+  .audience-qr img {
+    margin: 0 auto;
+  }
+}

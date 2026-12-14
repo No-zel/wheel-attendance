@@ -1,11 +1,12 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Camera, CheckCircle2, Upload, X } from 'lucide-react';
-import type { AttendanceResult, Department } from '@wheel/shared';
+import type { AttendanceResult, Department, RegistrationRosterMatch } from '@wheel/shared';
 import { registrationInputSchema } from '@wheel/shared';
 import { api } from '../../services/api';
 import { newRequestId } from '../../lib/requestId';
 import { Button } from '../../components/ui/button';
+import { NameSearch, useNameSuggestions } from '../../components/NameSearch';
 
 export function RegistrationForm({
   eventCode,
@@ -23,11 +24,17 @@ export function RegistrationForm({
     requestId = useRef(newRequestId());
   const [name, setName] = useState(''),
     [department, setDepartment] = useState(''),
+    [rosterEntry, setRosterEntry] = useState<RegistrationRosterMatch | null>(null),
     [photo, setPhoto] = useState<File | null>(null),
     [preview, setPreview] = useState(''),
     [pending, setPending] = useState(false),
     [error, setError] = useState(''),
     [result, setResult] = useState<AttendanceResult | null>(null);
+  const suggestions = useNameSuggestions<RegistrationRosterMatch>(
+    `/public/attendance/${encodeURIComponent(eventCode ?? '')}/roster`,
+    name,
+    self && !!eventCode && !rosterEntry && !pending && !result,
+  );
   const departments = useQuery({
     queryKey: ['registration-departments', eventCode ?? eventId],
     queryFn: () =>
@@ -65,11 +72,11 @@ export function RegistrationForm({
       setError('Take a selfie or choose a photo to register.');
       return;
     }
-    const parsed = registrationInputSchema.safeParse({
-      requestId: requestId.current,
-      name,
-      department,
-    });
+    const parsed = registrationInputSchema.safeParse(
+      rosterEntry
+        ? { requestId: requestId.current, rosterId: rosterEntry.id }
+        : { requestId: requestId.current, name, department },
+    );
     if (!parsed.success) {
       setError('Enter your name and department.');
       return;
@@ -84,7 +91,7 @@ export function RegistrationForm({
         self ? `/public/attendance/${eventCode}/register` : `/attendance/${eventId}/register`,
         { method: 'POST', body: data },
       );
-      setName(parsed.data.name);
+      if ('name' in parsed.data) setName(parsed.data.name);
       setResult(response);
       await onSuccess?.();
     } catch (e) {
@@ -104,6 +111,26 @@ export function RegistrationForm({
         </h2>
       </div>
     );
+  const nameField = (
+    <label>
+      Name
+      <input
+        name="name"
+        autoComplete={self ? 'off' : 'name'}
+        value={name}
+        onChange={(e) => {
+          if (rosterEntry) {
+            setRosterEntry(null);
+            setDepartment('');
+          }
+          setName(e.target.value);
+          changed();
+        }}
+        required
+        maxLength={200}
+      />
+    </label>
+  );
   return (
     <form
       className={`registration-form ${self ? 'public-checkin-form' : 'editor-form'}`}
@@ -113,32 +140,49 @@ export function RegistrationForm({
     >
       {self && <h2>Register your attendance.</h2>}
       <fieldset disabled={pending}>
-        <label>
-          Name
-          <input
-            name="name"
-            autoComplete="name"
-            value={name}
-            onChange={(e) => {
-              setName(e.target.value);
-              changed();
-            }}
-            required
-            maxLength={200}
-          />
-        </label>
+        {self ? (
+          <NameSearch>
+            {nameField}
+            {(suggestions.data?.length ?? 0) > 0 && (
+              <ul className="name-suggestions" aria-label="Matching roster names">
+                {suggestions.data?.map((entry) => (
+                  <li key={entry.id}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRosterEntry(entry);
+                        setName(entry.name);
+                        setDepartment(entry.department ?? '');
+                        changed();
+                      }}
+                    >
+                      {entry.name}
+                      {entry.department && <small>{entry.department}</small>}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </NameSearch>
+        ) : (
+          nameField
+        )}
         <label>
           Department
           <input
             name="department"
-            list={listId}
+            list={rosterEntry ? undefined : listId}
             autoComplete="organization"
             value={department}
             onChange={(e) => {
               setDepartment(e.target.value);
               changed();
             }}
-            required
+            required={!rosterEntry}
+            readOnly={!!rosterEntry}
+            placeholder={
+              rosterEntry && !rosterEntry.department ? 'No department on roster' : undefined
+            }
             maxLength={100}
           />
         </label>

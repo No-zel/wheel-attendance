@@ -3,7 +3,7 @@ import { readSheet } from 'read-excel-file/node';
 import { unzipSync, strFromU8 } from 'fflate';
 import type { Knex } from 'knex';
 import {
-  participantInputSchema,
+  participantImportSchema,
   type ParticipantInput,
   type ImportPreview,
   type ImportRowPreview,
@@ -106,11 +106,13 @@ export async function parseImport(buffer: Buffer, filename: string) {
   });
   return { headers, rows: data };
 }
-export async function previewImport(
+type PlannedImportRow = ImportRowPreview & { participantId?: string };
+
+async function planImport(
   db: Knex,
   eventId: string,
   inputs: unknown[],
-): Promise<ImportPreview> {
+): Promise<Omit<ImportPreview, 'rows'> & { rows: PlannedImportRow[] }> {
   const event = await db('events').where('id', eventId).first();
   if (!event) throw new HttpError(404, 'Event not found.');
   assertEditable(event);
@@ -118,20 +120,41 @@ export async function previewImport(
     .leftJoin('event_participants as ep', function () {
       this.on('ep.participant_id', '=', 'p.id').andOnVal('ep.event_id', '=', eventId);
     })
-    .select('p.id', 'p.employee_id', 'p.first_name', 'p.middle_name', 'p.last_name', 'ep.event_id');
+    .leftJoin('departments as d', 'd.id', 'p.department_id')
+    .select(
+      'p.id',
+      'p.employee_id',
+      'p.first_name',
+      'p.middle_name',
+      'p.last_name',
+      'd.name as department',
+      'ep.event_id',
+      'ep.group_name',
+    );
   const employees = new Map(
     existing.filter((p) => p.employee_id).map((p) => [String(p.employee_id).toUpperCase(), p]),
   );
-  const guestKey = (p: ParticipantInput) =>
-    `${p.firstName}|${p.middleName}|${p.lastName}`.toLowerCase();
-  const assignedGuests = new Set(
-    existing
-      .filter((p) => !p.employee_id && p.event_id)
-      .map((p) => `${p.first_name}|${p.middle_name}|${p.last_name}`.toLowerCase()),
-  );
+  const guestKey = (
+    p: Pick<ParticipantInput, 'firstName' | 'middleName' | 'lastName' | 'department'>,
+  ) =>
+    JSON.stringify(
+      [[p.firstName, p.middleName, p.lastName].filter(Boolean).join(' '), p.department].map(
+        (value) => value.normalize('NFC').trim().replace(/\s+/gu, ' ').toLowerCase(),
+      ),
+    );
+  const assignedGuests = new Map<string, { id: string; group_name: string | null } | null>();
+  for (const person of existing.filter((p) => !p.employee_id && p.event_id)) {
+    const key = guestKey({
+      firstName: person.first_name,
+      middleName: person.middle_name,
+      lastName: person.last_name,
+      department: person.department ?? '',
+    });
+    assignedGuests.set(key, assignedGuests.has(key) ? null : person);
+  }
   const seen = new Set<string>();
-  const rows: ImportRowPreview[] = inputs.map((input, i) => {
-    const parsed = participantInputSchema.safeParse(input);
+  const rows: PlannedImportRow[] = inputs.map((input, i) => {
+    const parsed = participantImportSchema.safeParse(input);
     if (!parsed.success)
       return {
         row: i + 2,
@@ -149,31 +172,61 @@ export async function previewImport(
         issues: ['Repeated participant in this file.'],
       };
     seen.add(key);
-    const match = p.employeeId ? employees.get(p.employeeId) : null;
-    if (match?.event_id || (!p.employeeId && assignedGuests.has(guestKey(p))))
+    const employee = p.employeeId ? employees.get(p.employeeId) : undefined;
+    const assigned = p.employeeId
+      ? employee?.event_id
+        ? employee
+        : undefined
+      : assignedGuests.get(guestKey(p));
+    if (assigned && p.group && assigned.group_name !== p.group)
+      return {
+        row: i + 2,
+        data: p,
+        state: 'update-group',
+        participantId: assigned.id,
+        issues: ['Update the group for this event assignment.'],
+      };
+    if (assigned !== undefined)
       return {
         row: i + 2,
         data: p,
         state: 'duplicate',
-        issues: ['Already assigned to this event.'],
+        issues: [
+          assigned === null
+            ? 'More than one event participant matches this name and department.'
+            : 'Already assigned to this event.',
+        ],
       };
     return {
       row: i + 2,
       data: p,
-      state: match ? 'assign' : 'ready',
-      issues: match
+      state: employee ? 'assign' : 'ready',
+      participantId: employee?.id,
+      issues: employee
         ? ['Existing employee profile will be assigned without modifying its details.']
         : [],
     };
   });
-  const ready = rows.filter((r) => r.state === 'ready' || r.state === 'assign').length;
+  const ready = rows.filter((r) => r.state !== 'invalid' && r.state !== 'duplicate').length;
   return { rows, ready, rejected: rows.length - ready };
+}
+export async function previewImport(
+  db: Knex,
+  eventId: string,
+  inputs: unknown[],
+): Promise<ImportPreview> {
+  const { rows, ready, rejected } = await planImport(db, eventId, inputs);
+  return {
+    rows: rows.map(({ row, data, state, issues }) => ({ row, data, state, issues })),
+    ready,
+    rejected,
+  };
 }
 export async function commitImport(db: Knex, actor: string, eventId: string, inputs: unknown[]) {
   return db.transaction(async (tx) => {
     assertEditable(await lockEvent(tx, eventId));
     // Revalidate inside the same transaction; the preview is advisory, never trusted.
-    const preview = await previewImport(tx, eventId, inputs);
+    const preview = await planImport(tx, eventId, inputs);
     if (preview.rejected)
       throw new HttpError(
         409,
@@ -181,12 +234,18 @@ export async function commitImport(db: Knex, actor: string, eventId: string, inp
       );
     for (const row of preview.rows) {
       const input = row.data!;
-      if (row.state === 'assign') {
-        const person = await tx('participants')
-          .whereRaw('upper(employee_id) = ?', [input.employeeId])
-          .first();
-        await tx('event_participants').insert({ event_id: eventId, participant_id: person.id });
-      } else await insertParticipant(tx, eventId, input);
+      const group = input.group || null;
+      if (row.state === 'update-group') {
+        await tx('event_participants')
+          .where({ event_id: eventId, participant_id: row.participantId! })
+          .update({ group_name: group });
+      } else if (row.state === 'assign') {
+        await tx('event_participants').insert({
+          event_id: eventId,
+          participant_id: row.participantId!,
+          group_name: group,
+        });
+      } else await insertParticipant(tx, eventId, input, group);
     }
     await audit(tx, actor, eventId, 'participants.imported', 'event', eventId, {
       count: preview.ready,

@@ -2,6 +2,13 @@ import { z } from 'zod';
 
 export const SPIN_DURATION_MS = 5000;
 export const WHEEL_SETTLE_MS = 2500;
+export const spinDurationSchema = z
+  .number()
+  .int()
+  .min(5000)
+  .max(30000)
+  .multipleOf(1000)
+  .default(SPIN_DURATION_MS);
 
 export const roleSchema = z.enum(['admin', 'registration_staff', 'raffle_operator']);
 export type Role = z.infer<typeof roleSchema>;
@@ -31,7 +38,6 @@ export interface EventSummary {
   excludePreviousWinners: boolean;
   eligibleDepartmentId: string | null;
   requireConfirmation: boolean;
-  spinDurationMs: number;
   version: number;
 }
 export interface ParticipantSummary {
@@ -98,7 +104,6 @@ export const eventInputSchema = z.object({
   excludePreviousWinners: z.boolean().default(true),
   eligibleDepartmentId: z.uuid().nullable().default(null),
   requireConfirmation: z.boolean().default(true),
-  spinDurationMs: z.literal(SPIN_DURATION_MS).default(SPIN_DURATION_MS),
 });
 export type EventInput = z.infer<typeof eventInputSchema>;
 export const participantInputSchema = z.object({
@@ -117,6 +122,10 @@ export const participantInputSchema = z.object({
   status: z.enum(['active', 'inactive']).default('active'),
 });
 export type ParticipantInput = z.infer<typeof participantInputSchema>;
+export const participantImportSchema = participantInputSchema.extend({
+  group: z.string().trim().max(100).default(''),
+});
+export type ParticipantImportInput = z.infer<typeof participantImportSchema>;
 export interface Department {
   id: string;
   name: string;
@@ -130,7 +139,7 @@ export interface AttendanceResult {
   alreadyCheckedIn: boolean;
   checkedInAt: string;
 }
-export const registrationInputSchema = z.object({
+const manualRegistrationSchema = z.strictObject({
   requestId: z.uuid(),
   name: z
     .string()
@@ -145,7 +154,25 @@ export const registrationInputSchema = z.object({
     .max(100)
     .transform((value) => value.normalize('NFC').replace(/\s+/gu, ' ')),
 });
+export const registrationInputSchema = z.union([
+  z.strictObject({ requestId: z.uuid(), rosterId: z.uuid() }),
+  manualRegistrationSchema,
+]);
 export type RegistrationInput = z.infer<typeof registrationInputSchema>;
+export type ManualRegistrationInput = z.infer<typeof manualRegistrationSchema>;
+export const registrationRosterSearchSchema = z.strictObject({
+  name: z
+    .string()
+    .trim()
+    .min(2)
+    .max(200)
+    .transform((value) => value.normalize('NFC').replace(/\s+/gu, ' ')),
+});
+export interface RegistrationRosterMatch {
+  id: string;
+  name: string;
+  department: string | null;
+}
 export const attendanceJoinedSchema = z.object({ id: z.uuid() }).strict();
 export type AttendanceJoined = z.infer<typeof attendanceJoinedSchema>;
 export interface AttendanceEntry {
@@ -153,6 +180,7 @@ export interface AttendanceEntry {
   attendanceId: string;
   name: string;
   department: string | null;
+  group: string | null;
   checkedInAt: string;
   status: 'present' | 'voided';
   method: 'self_service' | 'staff_assisted';
@@ -164,14 +192,15 @@ export const importFields = [
   'middleName',
   'lastName',
   'department',
+  'group',
   'position',
   'status',
 ] as const;
 export type ImportField = (typeof importFields)[number];
 export interface ImportRowPreview {
   row: number;
-  data: ParticipantInput | null;
-  state: 'ready' | 'assign' | 'invalid' | 'duplicate';
+  data: ParticipantImportInput | null;
+  state: 'ready' | 'assign' | 'update-group' | 'invalid' | 'duplicate';
   issues: string[];
 }
 export interface ImportPreview {
@@ -187,6 +216,7 @@ export type ServerEvents = {
 };
 
 export const prizeInputSchema = z.object({
+  spinDurationMs: spinDurationSchema,
   name: z.string().trim().min(1).max(150),
   description: z.string().trim().max(2000).default(''),
   category: z.enum(['Minor Prize', 'Major Prize', 'Grand Prize', 'Special Prize']),
@@ -254,6 +284,7 @@ export const raffleSelectionSchema = z.object({ prizeId: z.uuid() }).strict();
 
 export const namePickerListSchema = z
   .object({
+    spinDurationMs: spinDurationSchema,
     title: z.string().trim().min(1).max(150).default('Name Picker'),
     names: z.array(z.string().trim().min(1).max(120)).min(1).max(500),
     removePicked: z.boolean(),
@@ -292,8 +323,11 @@ export interface NamePickerState {
   draw: NamePickerDraw | null;
 }
 export interface NamePickerAdminState extends NamePickerState {
-  list: { names: string[]; removePicked: boolean; version: number };
+  list: { names: string[]; removePicked: boolean; version: number; spinDurationMs: number };
   history: { id: string; name: string; pickedAt: string }[];
 }
 export * from './bingo.js';
 export * from './judging.js';
+export * from './audience-voting.js';
+
+export * from './question-game.js';

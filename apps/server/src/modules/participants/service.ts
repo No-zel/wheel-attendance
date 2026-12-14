@@ -9,7 +9,12 @@ export async function departmentId(tx: Knex, name: string): Promise<string | nul
   await tx.raw('INSERT INTO departments(name) VALUES (?) ON CONFLICT DO NOTHING', [name]);
   return (await tx('departments').whereRaw('lower(name) = lower(?)', [name]).first()).id;
 }
-export async function insertParticipant(tx: Knex, eventId: string, input: ParticipantInput) {
+export async function insertParticipant(
+  tx: Knex,
+  eventId: string,
+  input: ParticipantInput,
+  group: string | null = null,
+) {
   const values = {
     employee_id: input.employeeId,
     first_name: input.firstName,
@@ -20,7 +25,11 @@ export async function insertParticipant(tx: Knex, eventId: string, input: Partic
     status: input.status,
   };
   const [person] = await tx('participants').insert(values).returning('id');
-  await tx('event_participants').insert({ event_id: eventId, participant_id: person.id });
+  await tx('event_participants').insert({
+    event_id: eventId,
+    participant_id: person.id,
+    group_name: group,
+  });
   return person.id as string;
 }
 export async function createParticipant(

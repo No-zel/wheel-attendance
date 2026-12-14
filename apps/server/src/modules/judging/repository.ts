@@ -1,10 +1,12 @@
 import type { Knex } from 'knex';
 import type { JudgingSetup, JudgingStatus, JudgingBallot, JudgingRevealMode } from '@wheel/shared';
 export interface ContestRow {
+  audience_display: boolean;
   event_id: string;
   setup: JudgingSetup;
   status: JudgingStatus;
   reveal_mode: JudgingRevealMode;
+  reveal_phase: 'teasing' | 'revealed';
   reveal_version: number;
   revealed_at: Date | null;
 }
@@ -43,14 +45,16 @@ export function judgingRepository(db: Knex) {
       db('judging_judges').where({ event_id: eventId, id }).update({ credential_hash: hash }),
     status: (eventId: string, status: JudgingStatus) =>
       db('judging_contests').where({ event_id: eventId }).update({ status }),
-    reveal: (eventId: string, mode: JudgingRevealMode) =>
+    reveal: (eventId: string, mode: JudgingRevealMode, phase: ContestRow['reveal_phase']) =>
       db('judging_contests')
         .where({ event_id: eventId })
         .update({
           status: 'published',
           reveal_mode: mode,
+          reveal_phase: phase,
+          audience_display: false,
           reveal_version: db.raw('reveal_version + 1'),
-          revealed_at: db.fn.now(),
+          revealed_at: phase === 'revealed' ? db.fn.now() : null,
         }),
     submit: (eventId: string, judgeId: string, ballot: JudgingBallot) =>
       db('judging_ballots').insert({

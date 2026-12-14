@@ -20,27 +20,52 @@ import {
   type JudgingSetup,
   type JudgingState,
 } from '@wheel/shared';
-import { api } from '../../services/api';
+import { api, ApiError } from '../../services/api';
 import { useEvents } from '../../hooks/useEvents';
 import { Button } from '../../components/ui/button';
 import { Modal } from '../../components/ui/modal';
 import { Empty, ErrorState, Loading } from '../../components/Feedback';
+import { AudienceControls, AudienceQr } from './AudienceVoting';
 import './judging.css';
 
-function Rankings({ results }: { results: JudgingPublicState['results'] }) {
+function Rankings({
+  results,
+  showPlace = true,
+}: {
+  results: JudgingPublicState['results'];
+  showPlace?: boolean;
+}) {
   return (
     <ol className="judging-rankings">
       {results.map((result) => (
         <li key={result.name} className={result.rank === 1 ? 'champion' : ''}>
-          <span className="judging-rank">
-            {result.rank === 1 ? (
-              <Trophy aria-label="Winner" />
-            ) : (
-              String(result.rank).padStart(2, '0')
-            )}
-          </span>
+          {showPlace && (
+            <span className="judging-rank" data-rank={result.rank}>
+              {result.rank <= 3 ? (
+                <Trophy
+                  aria-label={
+                    result.rank === 1
+                      ? 'Winner'
+                      : `${result.rank === 2 ? 'Silver' : 'Bronze'} trophy`
+                  }
+                />
+              ) : (
+                String(result.rank).padStart(2, '0')
+              )}
+            </span>
+          )}
           <div>
-            <small>{result.rank === 1 ? 'CHAMPION' : `PLACE ${result.rank}`}</small>
+            {showPlace && (
+              <small>
+                {result.rank === 1
+                  ? 'CHAMPION'
+                  : result.rank === 2
+                    ? '2ND Place'
+                    : result.rank === 3
+                      ? '3RD Place'
+                      : `PLACE ${result.rank}`}
+              </small>
+            )}
             <h2>{result.name}</h2>
           </div>
           <strong>
@@ -56,17 +81,32 @@ function Rankings({ results }: { results: JudgingPublicState['results'] }) {
 const revealLabels = {
   third: '3rd place',
   second: '2nd place',
-  first: '1st place winner',
+  first: 'Champion',
   all: 'Full results',
 } as const;
 
-function WinnerReveal({ state, eventCode }: { state: JudgingPublicState; eventCode: string }) {
-  const storageKey = `judging-reveal:${eventCode}:${state.reveal.version}:${state.reveal.revealedAt}`;
+function WinnerReveal({
+  state,
+  eventCode,
+  audience = false,
+}: {
+  state: JudgingPublicState;
+  eventCode: string;
+  audience?: boolean;
+}) {
+  const reveal = audience
+    ? {
+        mode: 'first' as const,
+        phase: state.audience.phase === 'teasing' ? ('teasing' as const) : ('revealed' as const),
+        version: state.audience.version,
+        revealedAt: state.audience.revealedAt,
+      }
+    : state.reveal;
+  const storageKey = `judging-reveal:${audience ? 'audience:' : ''}${eventCode}:${reveal.version}:${reveal.revealedAt}`;
   const [animate] = useState(() => {
-    const age = state.reveal.revealedAt
-      ? Date.now() - Date.parse(state.reveal.revealedAt)
-      : Infinity;
+    const age = reveal.revealedAt ? Date.now() - Date.parse(reveal.revealedAt) : Infinity;
     if (
+      reveal.phase === 'teasing' ||
       document.hidden ||
       window.matchMedia('(prefers-reduced-motion: reduce)').matches ||
       age < 0 ||
@@ -79,19 +119,20 @@ function WinnerReveal({ state, eventCode }: { state: JudgingPublicState; eventCo
       return false;
     }
   });
-  const [intro, setIntro] = useState(animate),
-    [effects, setEffects] = useState(animate);
+  const intro = reveal.phase === 'teasing';
+  const [effects, setEffects] = useState(animate);
+  const [leavingIntro, setLeavingIntro] = useState(animate);
   useEffect(() => {
     if (!animate) return;
     sessionStorage.setItem(storageKey, 'seen');
     const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const finishIntro = window.setTimeout(() => setIntro(false), 1800);
+    const finishIntro = window.setTimeout(() => setLeavingIntro(false), 450);
     const finishEffects = window.setTimeout(() => setEffects(false), 6500);
     function stop() {
       if (!document.hidden && !motion.matches) return;
       window.clearTimeout(finishIntro);
       window.clearTimeout(finishEffects);
-      setIntro(false);
+      setLeavingIntro(false);
       setEffects(false);
     }
     document.addEventListener('visibilitychange', stop);
@@ -103,32 +144,48 @@ function WinnerReveal({ state, eventCode }: { state: JudgingPublicState; eventCo
       motion.removeEventListener('change', stop);
     };
   }, [animate, storageKey]);
-  const mode = state.reveal.mode as Exclude<JudgingPublicState['reveal']['mode'], 'hidden' | 'all'>;
+  const mode = reveal.mode as Exclude<JudgingPublicState['reveal']['mode'], 'hidden' | 'all'>;
   return (
     <section
       className={`judging-winner-reveal ${effects ? 'celebrating' : ''}`}
       data-place={mode}
+      data-phase={intro ? 'intro' : 'winner'}
       aria-live="polite"
       aria-busy={intro}
     >
       <div className="judging-reveal-halo" aria-hidden="true" />
       <Trophy className="judging-reveal-trophy" size={76} aria-hidden="true" />
-      <p className="judging-reveal-place">{revealLabels[mode]}</p>
-      {intro ? (
-        <div className="judging-reveal-suspense" role="status">
-          <p>And the spotlight goes to…</p>
-          <span aria-hidden="true">✦</span>
+      <p className="judging-reveal-place">
+        {audience ? 'Best Dancer · Audience choice' : revealLabels[mode]}
+      </p>
+      <div className="judging-reveal-stage">
+        {(intro || leavingIntro) && (
+          <div
+            className={`judging-reveal-suspense ${intro ? '' : 'exiting'}`}
+            role={intro ? 'status' : undefined}
+            aria-hidden={!intro}
+          >
+            <p>Congratulations to…</p>
+            <span aria-hidden="true">✦</span>
+          </div>
+        )}
+        <div className="judging-winner-content" aria-hidden={intro}>
+          {audience ? (
+            <ul className="judging-audience-winners">
+              {state.audience.winners.map((winner) => (
+                <li key={winner.name}>
+                  <h2>{winner.name}</h2>
+                  <p>
+                    {winner.votes} {winner.votes === 1 ? 'audience vote' : 'audience votes'}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <Rankings results={state.results} showPlace={false} />
+          )}
         </div>
-      ) : (
-        <div className="judging-winner-content">
-          <p className="judging-projector-caption">
-            {state.results.length > 1
-              ? 'Sharing the spotlight. Congratulations!'
-              : 'The stage is yours. Congratulations!'}
-          </p>
-          <Rankings results={state.results} />
-        </div>
-      )}
+      </div>
       {effects && !intro && (
         <div className="judging-reveal-confetti" aria-hidden="true">
           {Array.from({ length: 36 }, (_, i) => (
@@ -281,9 +338,7 @@ export function JudgingWorkspace() {
     <div className="judging-workspace">
       <header className="judging-heading">
         <div>
-          <span className="judging-eyebrow">LIVE EVENT TOOLS</span>
           <h1>Dance judging</h1>
-          <p>Every performance. Every point. One stage.</p>
         </div>
         <div className="judging-actions">
           <select
@@ -334,7 +389,6 @@ export function JudgingWorkspace() {
         <>
           <section className="judging-banner">
             <div>
-              <span className="judging-eyebrow">{state.status.toUpperCase()}</span>
               <h2>{state.title}</h2>
               <p>
                 {submitted} of {total} scorecards submitted · {state.contestants.length} contestants
@@ -375,21 +429,20 @@ export function JudgingWorkspace() {
               <h2>
                 <Trophy size={20} /> Reveal the results
               </h2>
-              <p>
-                Nothing appears automatically. Reveal one place at a time, then show the full
-                rankings when you are ready. Tied contestants appear together; skipped ranks are
-                unavailable.
-              </p>
               <div className="judging-actions">
                 {(['third', 'second', 'first', 'all'] as const).map((mode) => (
                   <Button
                     key={mode}
-                    variant={state.reveal.mode === mode ? 'default' : 'outline'}
-                    aria-pressed={state.reveal.mode === mode}
+                    variant={
+                      !state.audience.display && state.reveal.mode === mode ? 'default' : 'outline'
+                    }
+                    aria-pressed={!state.audience.display && state.reveal.mode === mode}
                     disabled={
                       busy ||
                       event.status !== 'active' ||
-                      state.reveal.mode === mode ||
+                      (!state.audience.display &&
+                        state.reveal.mode === mode &&
+                        state.reveal.phase === 'revealed') ||
                       (mode !== 'all' &&
                         !state.availableRanks.includes({ third: 3, second: 2, first: 1 }[mode]))
                     }
@@ -397,31 +450,51 @@ export function JudgingWorkspace() {
                       void run(() =>
                         api(`/judging/${event.id}/reveal`, {
                           method: 'POST',
-                          body: JSON.stringify({ mode, version: state.reveal.version }),
+                          body: JSON.stringify({
+                            mode,
+                            version: state.reveal.version,
+                            action:
+                              mode === 'all' ||
+                              (!state.audience.display &&
+                                state.reveal.mode === mode &&
+                                state.reveal.phase === 'teasing')
+                                ? 'reveal'
+                                : 'tease',
+                          }),
                         }),
                       )
                     }
                   >
-                    {mode === 'all' ? 'Show full results' : `Reveal ${revealLabels[mode]}`}
+                    {mode === 'all'
+                      ? 'Show full results'
+                      : `${!state.audience.display && state.reveal.mode === mode && state.reveal.phase === 'teasing' ? 'Reveal' : 'Tease'} ${revealLabels[mode]}`}
                   </Button>
                 ))}
               </div>
               <p role="status">
-                {state.reveal.mode === 'hidden'
-                  ? 'Display is waiting. Results are hidden.'
-                  : `Now showing: ${revealLabels[state.reveal.mode]}.`}
+                {state.audience.display
+                  ? `Now showing Best Dancer ${state.audience.phase === 'teasing' ? 'teaser' : 'winner'}.`
+                  : state.reveal.mode === 'hidden'
+                    ? 'Display is waiting. Results are hidden.'
+                    : state.reveal.phase === 'teasing'
+                      ? `Teasing ${revealLabels[state.reveal.mode]}. Click Reveal when ready.`
+                      : `Now showing: ${revealLabels[state.reveal.mode]}.`}
               </p>
             </section>
           )}
+          <AudienceControls
+            key={event.id}
+            state={state}
+            eventId={event.id}
+            code={event.code}
+            active={event.status === 'active'}
+            refresh={() => query.refetch()}
+          />
           <div className="judging-columns">
             <section className="judging-card">
               <h2>
                 <QrCode size={20} /> Judge invitations
               </h2>
-              <p>
-                Give each judge their own QR code privately. Generating a new invitation revokes
-                their previous link and phone session.
-              </p>
               {state.judges.map((judge) => (
                 <div className="judging-judge-row" key={judge.id}>
                   <div>
@@ -712,14 +785,24 @@ export function JudgePhone() {
 }
 
 export function JudgingProjector() {
-  const { eventCode } = useParams();
+  const { eventCode: requestedCode } = useParams();
   const query = useQuery({
-    queryKey: ['judging-display', eventCode],
+    queryKey: ['judging-display', requestedCode],
     queryFn: () =>
-      api<JudgingPublicState>(`/public/judging/display/${encodeURIComponent(eventCode!)}`),
+      api<JudgingPublicState>(
+        requestedCode
+          ? `/public/judging/display/${encodeURIComponent(requestedCode)}`
+          : '/public/judging/display',
+      ),
     refetchInterval: 1000,
+    retry: false,
   });
   const [error, setError] = useState('');
+  const unavailable = query.error instanceof ApiError && query.error.status === 404;
+  const state = unavailable ? undefined : query.data;
+  const showVoting =
+    state?.audience.status === 'open' &&
+    (!requestedCode || (!state.audience.display && state.reveal.mode === 'hidden'));
   return (
     <main className="judging-projector">
       <div className="judging-projector-top">
@@ -736,39 +819,45 @@ export function JudgingProjector() {
         </Button>
       </div>
       <header>
-        <span className="judging-eyebrow">THE STAGE IS YOURS</span>
-        <h1>{query.data?.title ?? 'Dance Contest'}</h1>
+        <h1>
+          {state?.title ?? 'Dance Contest'}
+          {!showVoting && ' Winners'}
+        </h1>
       </header>
       {query.isLoading && <Loading />}
       {query.error && (
         <p role="status">
-          Connection interrupted.{' '}
-          {query.data ? 'Showing the last verified results.' : query.error.message}
+          {state
+            ? 'Connection interrupted. Showing the last verified display.'
+            : query.error.message}
         </p>
       )}
       {error && <p role="alert">{error}</p>}
-      {query.data &&
-        (query.data.reveal.mode === 'all' ? (
-          <>
-            <p className="judging-projector-caption">Congratulations to our winners</p>
-            <Rankings results={query.data.results} />
-          </>
-        ) : query.data.reveal.mode !== 'hidden' ? (
+      {state &&
+        (showVoting ? (
+          <AudienceQr key={state.eventCode} code={state.eventCode} />
+        ) : state.audience.display ? (
           <WinnerReveal
-            key={`${eventCode}:${query.data.reveal.version}`}
-            state={query.data}
-            eventCode={eventCode!}
+            key={`${state.eventCode}:audience:${state.audience.version}`}
+            state={state}
+            eventCode={state.eventCode}
+            audience
+          />
+        ) : state.reveal.mode === 'all' ? (
+          <Rankings results={state.results} />
+        ) : state.reveal.mode !== 'hidden' ? (
+          <WinnerReveal
+            key={`${state.eventCode}:${state.reveal.version}`}
+            state={state}
+            eventCode={state.eventCode}
           />
         ) : (
           <div className="judging-waiting">
             <Trophy size={54} />
-            <h2>
-              {query.data.status === 'open' ? 'The judges are scoring' : 'The spotlight awaits'}
-            </h2>
+            <h2>{state.status === 'open' ? 'The judges are scoring' : 'The spotlight awaits'}</h2>
             <p>Each winner will appear when the organizer reveals their place.</p>
           </div>
         ))}
-      <footer>Official results · Equal scores share a rank</footer>
     </main>
   );
 }

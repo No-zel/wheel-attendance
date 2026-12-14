@@ -4,6 +4,7 @@ import { Monitor, UsersRound } from 'lucide-react';
 import {
   parsePickerNames,
   namePickerListSchema,
+  SPIN_DURATION_MS,
   type NamePickerAdminState,
   type NamePickerDecision,
 } from '@wheel/shared';
@@ -60,7 +61,6 @@ export function NamePickerWorkspace() {
         eventId={event.id}
         active={event.status === 'active'}
         archived={event.status === 'archived'}
-        spinDuration={event.spinDurationMs / 1000}
       />
     </>
   );
@@ -69,12 +69,10 @@ function NamePickerEditor({
   eventId,
   active,
   archived,
-  spinDuration,
 }: {
   eventId: string;
   active: boolean;
   archived: boolean;
-  spinDuration: number;
 }) {
   const client = useQueryClient(),
     state = useQuery({
@@ -99,6 +97,7 @@ function NamePickerEditor({
     });
   const [draft, setDraft] = useState<{
       title: string;
+      spinDurationMs: number;
       text: string;
       separator: 'lines' | 'spaces';
       removePicked: boolean;
@@ -114,6 +113,7 @@ function NamePickerEditor({
     );
   const form = draft ?? {
       title: state.data?.title ?? 'Name Picker',
+      spinDurationMs: state.data?.list.spinDurationMs ?? SPIN_DURATION_MS,
       text: state.data?.list.names.join('\n') ?? '',
       separator: 'lines' as const,
       removePicked: state.data?.list.removePicked ?? true,
@@ -130,6 +130,7 @@ function NamePickerEditor({
     locked = pending || retrying || spinning || archived,
     valid = namePickerListSchema.safeParse({
       title: form.title,
+      spinDurationMs: form.spinDurationMs,
       names: parsed,
       removePicked: form.removePicked,
       version: form.version,
@@ -233,6 +234,20 @@ function NamePickerEditor({
               </label>
               <p className="muted">Saved with the list and shown on the name picker display.</p>
               <label>
+                Spin duration (seconds)
+                <input
+                  type="number"
+                  min={5}
+                  max={30}
+                  step={1}
+                  required
+                  disabled={locked}
+                  value={form.spinDurationMs / 1000}
+                  onChange={(e) => edit({ spinDurationMs: Number(e.target.value) * 1000 })}
+                />
+                <small>5–30 seconds, including the final slowdown. Save the list to apply.</small>
+              </label>
+              <label>
                 Separate names by
                 <select
                   value={form.separator}
@@ -280,7 +295,8 @@ function NamePickerEditor({
               </p>
               {form.text.trim() && !valid.success && (
                 <p role="alert" className="form-error">
-                  Enter a title (1?150 characters) and 1?500 names, up to 120 characters each.
+                  Enter a title (1–150 characters), 1–500 names (up to 120 characters each), and a
+                  whole-number spin duration from 5 to 30 seconds.
                 </p>
               )}
               <Button
@@ -310,7 +326,9 @@ function NamePickerEditor({
                 <strong>{state.data.names.length}</strong>
                 <span>names available for the next pick</span>
               </div>
-              <p className="muted">{spinDuration}-second spin · Uses only this list.</p>
+              <p className="muted">
+                {state.data.list.spinDurationMs / 1000}-second spin · Uses only this list.
+              </p>
               {!active && <p className="notice">Activate this event to start picking names.</p>}
               <Button
                 className="spin-button"

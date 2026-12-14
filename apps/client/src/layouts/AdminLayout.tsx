@@ -27,6 +27,7 @@ const navigation = [
   ['Attendance', '/admin/attendance', ClipboardCheck],
   ['Wheel Picker', '/admin/wheel', Disc3],
   ['Name Picker', '/admin/name-picker', UsersRound],
+  ['Question Game', '/admin/question-game', CircleHelp],
   ['Bingo', '/admin/bingo', Grid3X3],
   ['Dance Judging', '/admin/judging', ClipboardCheck],
   ['Prizes', '/admin/prizes', Gift],

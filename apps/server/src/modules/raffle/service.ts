@@ -1,11 +1,6 @@
 import { randomInt } from 'node:crypto';
 import type { Knex } from 'knex';
-import {
-  SPIN_DURATION_MS,
-  WHEEL_SETTLE_MS,
-  type RaffleDraw,
-  type RaffleState,
-} from '@wheel/shared';
+import { WHEEL_SETTLE_MS, type RaffleDraw, type RaffleState } from '@wheel/shared';
 import { HttpError } from '../../middleware/errors.js';
 import { audit } from '../../utils/audit.js';
 import { lockEvent, assertNoDraw, assertEditable } from '../events/management.js';
@@ -96,9 +91,9 @@ export function raffleService(db: Knex, notify: Notify) {
     const segments = Math.min(pool.length, 60),
       target = randomInt(segments),
       now = await r.now(),
-      // Reserve the last 900 ms of the five-second presentation for verified braking.
+      // Reserve the final slowdown within the prize's persisted duration.
       startsAt = now,
-      revealAt = new Date(startsAt.getTime() + SPIN_DURATION_MS - WHEEL_SETTLE_MS);
+      revealAt = new Date(startsAt.getTime() + prize.spin_duration_ms - WHEEL_SETTLE_MS);
     const draw = await r.insertDraw({
       event_id: event.id,
       prize_id: prize.id,
@@ -112,6 +107,7 @@ export function raffleService(db: Knex, notify: Notify) {
       animation_segments: segments,
       animation_target: target,
       prize_snapshot: JSON.stringify({
+        spinDurationMs: prize.spin_duration_ms,
         name: prize.name,
         description: prize.description,
         category: prize.category,

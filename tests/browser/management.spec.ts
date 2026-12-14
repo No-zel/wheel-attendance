@@ -75,17 +75,42 @@ test.describe.serial('Phase 2 event day workflow', () => {
     await page.goto('/admin/participants');
     await expect(page).toHaveURL(/\/admin\/attendance$/);
   });
-  test('mobile self-registration requires a photo and updates private attendance live', async ({
+  test('mobile roster check-in reuses an imported employee and updates private attendance live', async ({
     page,
     browser,
   }) => {
     await login(page);
     await page.goto('/admin/attendance');
-    const guest = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    await page.getByRole('button', { name: 'Import roster' }).click();
+    const importer = page.getByRole('dialog', { name: 'Import participants' });
+    await importer.getByLabel('CSV or XLSX file').setInputFiles({
+      name: 'roster.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from(
+        'group,last_name,first_name,department\nGroup 4,Guest,Self Registered,QA Team\n',
+      ),
+    });
+    await importer.getByRole('button', { name: 'Read file' }).click();
+    await importer.getByRole('button', { name: 'Preview import' }).click();
+    await expect(importer.getByRole('cell', { name: 'Group 4', exact: true })).toBeVisible();
+    await importer.getByRole('button', { name: 'Import 1 valid rows' }).click();
+    await expect(importer).toBeHidden();
+    await expect(
+      page.getByRole('cell', { name: 'Self Registered Guest', exact: true }),
+    ).toHaveCount(0);
+    const guest = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
     try {
       await guest.goto(`${new URL(page.url()).origin}/attendance/${code}`);
-      await guest.getByLabel('Name', { exact: true }).fill('Self Registered Guest');
-      await guest.getByLabel('Department', { exact: true }).fill('QA Team');
+      const name = guest.getByLabel('Name', { exact: true });
+      await name.fill('registered g');
+      const match = guest
+        .getByRole('list', { name: 'Matching roster names' })
+        .getByRole('button', { name: /Self Registered Guest/ });
+      await expect(match).toBeVisible();
+      await name.blur();
+      await match.tap();
+      await expect(name).toHaveValue('Self Registered Guest');
+      await expect(guest.getByLabel('Department', { exact: true })).toHaveValue('QA Team');
       await guest.getByRole('button', { name: 'Register and check in' }).click();
       await expect(guest.getByRole('alert')).toHaveText(
         'Take a selfie or choose a photo to register.',
@@ -134,6 +159,12 @@ test.describe.serial('Phase 2 event day workflow', () => {
       });
       await expect(
         page.getByRole('cell', { name: 'Self Registered Guest', exact: true }),
+      ).toBeVisible();
+      await expect(
+        page
+          .getByRole('row')
+          .filter({ hasText: 'Self Registered Guest' })
+          .getByRole('cell', { name: 'Group 4', exact: true }),
       ).toBeVisible();
       await expect(page.getByAltText('Photo of Self Registered Guest')).toBeVisible();
       const listing = await (
@@ -212,6 +243,9 @@ test.describe.serial('Phase 2 event day workflow', () => {
     await expect(page.getByText('2 attendance records', { exact: true })).toBeVisible();
     const exported = await page.request.get(`/api/attendance/${eventId}/export?recordedOnly=true`);
     expect(exported.status()).toBe(200);
-    expect((await exported.text()).trim().split('\r\n')).toHaveLength(3);
+    const [header, ...records] = (await exported.text()).trim().split('\r\n');
+    expect(records).toHaveLength(2);
+    expect(header).toContain('"Group"');
+    expect(records.find((line) => line.includes('"Self Registered"'))).toContain('"Group 4"');
   });
 });

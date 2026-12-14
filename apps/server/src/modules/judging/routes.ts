@@ -68,6 +68,7 @@ export function publicJudgingRoutes(service: Service) {
     await service.submit(req.session.judging, judgingBallotSchema.parse(req.body));
     res.json({ ok: true });
   });
+  router.get('/display', async (_req, res) => res.json(await service.publicState()));
   router.get('/display/:code', async (req, res) =>
     res.json(await service.publicState(z.string().min(1).max(80).parse(req.params.code))),
   );

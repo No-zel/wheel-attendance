@@ -2,6 +2,7 @@ import type { Knex } from 'knex';
 import type { NamePickerDecision } from '@wheel/shared';
 
 export interface PickerListRow {
+  spin_duration_ms: number;
   event_id: string;
   list_id: string;
   title: string;

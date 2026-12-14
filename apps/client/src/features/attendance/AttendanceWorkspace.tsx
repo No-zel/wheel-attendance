@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Download, History, Plus, Search, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Download, History, Plus, Search, ChevronLeft, ChevronRight, Upload } from 'lucide-react';
 import type { AttendanceEntry } from '@wheel/shared';
 import { useEvents } from '../../hooks/useEvents';
 import { useDepartments } from '../../hooks/useDepartments';
@@ -15,6 +15,7 @@ import { Loading, ErrorState, Empty } from '../../components/Feedback';
 import { RegistrationForm } from './RegistrationForm';
 import { HistoryDialog } from './HistoryDialog';
 import { AttendanceQr } from '../overview/AttendanceQr';
+import { ImportDialog } from '../participants/ImportDialog';
 
 export function AttendanceWorkspace({ station = false }: { station?: boolean }) {
   const events = useEvents(),
@@ -28,6 +29,7 @@ export function AttendanceWorkspace({ station = false }: { station?: boolean }) 
     [status, setStatus] = useState('all'),
     [page, setPage] = useState(1),
     [registering, setRegistering] = useState(false),
+    [importing, setImporting] = useState(false),
     [history, setHistory] = useState<AttendanceEntry | null>(null);
   const event =
       events.data?.items.find((item) => item.id === eventId) ??
@@ -60,13 +62,23 @@ export function AttendanceWorkspace({ station = false }: { station?: boolean }) 
               open={event.registrationOpen && event.selfServiceEnabled}
             />
             {isAdmin && (
-              <Button
-                disabled={event.status !== 'active' || !event.registrationOpen}
-                onClick={() => setRegistering(true)}
-              >
-                <Plus size={16} />
-                Register attendance
-              </Button>
+              <>
+                <Button
+                  variant="outline"
+                  disabled={event.status === 'archived'}
+                  onClick={() => setImporting(true)}
+                >
+                  <Upload size={16} />
+                  Import roster
+                </Button>
+                <Button
+                  disabled={event.status !== 'active' || !event.registrationOpen}
+                  onClick={() => setRegistering(true)}
+                >
+                  <Plus size={16} />
+                  Register attendance
+                </Button>
+              </>
             )}
           </div>
         )}
@@ -84,6 +96,7 @@ export function AttendanceWorkspace({ station = false }: { station?: boolean }) 
                   setEventId(e.target.value);
                   setPage(1);
                   setRegistering(false);
+                  setImporting(false);
                   setHistory(null);
                 }}
               >
@@ -191,10 +204,11 @@ export function AttendanceWorkspace({ station = false }: { station?: boolean }) 
                         <th>PHOTO</th>
                         <th>NAME</th>
                         <th>DEPARTMENT</th>
+                        <th>GROUP</th>
                         <th>CHECKED IN</th>
                         <th>REGISTRATION</th>
                         <th>STATUS</th>
-                        {isAdmin && <th>ACTIONS</th>}
+                        <th>ACTIONS</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -223,6 +237,7 @@ export function AttendanceWorkspace({ station = false }: { station?: boolean }) 
                             <strong>{item.name}</strong>
                           </td>
                           <td>{item.department ?? '—'}</td>
+                          <td>{item.group ?? '—'}</td>
                           <td>
                             {eventDate(item.checkedInAt, { hour: 'numeric', minute: '2-digit' })}
                           </td>
@@ -236,8 +251,8 @@ export function AttendanceWorkspace({ station = false }: { station?: boolean }) 
                               {item.status === 'present' ? 'Present' : 'Voided'}
                             </span>
                           </td>
-                          {isAdmin && (
-                            <td>
+                          <td>
+                            {isAdmin && (
                               <Button
                                 variant="ghost"
                                 size="icon"
@@ -246,8 +261,8 @@ export function AttendanceWorkspace({ station = false }: { station?: boolean }) 
                               >
                                 <History size={16} />
                               </Button>
-                            </td>
-                          )}
+                            )}
+                          </td>
                         </tr>
                       ))}
                     </tbody>
@@ -296,6 +311,7 @@ export function AttendanceWorkspace({ station = false }: { station?: boolean }) 
               />
             </Modal>
           )}
+          {importing && <ImportDialog eventId={event.id} onClose={() => setImporting(false)} />}
           {history && (
             <HistoryDialog
               eventId={event.id}

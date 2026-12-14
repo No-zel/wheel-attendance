@@ -12,6 +12,15 @@ import * as judging from './migrations/010_judging.js';
 import * as bingoUndo from './migrations/011_bingo_undo.js';
 import * as manualRolls from './migrations/012_manual_rolls.js';
 import * as judgingReveals from './migrations/013_judging_reveals.js';
+import * as judgingTeaser from './migrations/014_judging_teaser.js';
+import * as spinDurations from './migrations/015_spin_durations.js';
+import * as questionGame from './migrations/016_question_game.js';
+import * as questionGameChoices from './migrations/017_question_game_choices.js';
+import * as questionPresets from './migrations/018_question_presets.js';
+import * as audienceVoting from './migrations/019_audience_voting.js';
+import * as audienceNominations from './migrations/020_audience_nominations.js';
+import * as audienceNomineePhotos from './migrations/021_audience_nominee_photos.js';
+import * as eventParticipantGroups from './migrations/022_event_participant_groups.js';
 export function createDb(url: string): Knex {
   return knex({
     client: 'pg',
@@ -37,6 +46,15 @@ export const migrationConfig = {
       '011_bingo_undo',
       '012_manual_rolls',
       '013_judging_reveals',
+      '014_judging_teaser',
+      '015_spin_durations',
+      '016_question_game',
+      '017_question_game_choices',
+      '018_question_presets',
+      '019_audience_voting',
+      '020_audience_nominations',
+      '021_audience_nominee_photos',
+      '022_event_participant_groups',
     ],
     getMigrationName: (name: string) => name,
     getMigration: async (name: string) =>
@@ -64,6 +82,24 @@ export const migrationConfig = {
                             ? bingoUndo
                             : name === '012_manual_rolls'
                               ? manualRolls
-                              : judgingReveals,
+                              : name === '013_judging_reveals'
+                                ? judgingReveals
+                                : name === '014_judging_teaser'
+                                  ? judgingTeaser
+                                  : name === '015_spin_durations'
+                                    ? spinDurations
+                                    : name === '016_question_game'
+                                      ? questionGame
+                                      : name === '017_question_game_choices'
+                                        ? questionGameChoices
+                                        : name === '018_question_presets'
+                                          ? questionPresets
+                                          : name === '019_audience_voting'
+                                            ? audienceVoting
+                                            : name === '020_audience_nominations'
+                                              ? audienceNominations
+                                              : name === '021_audience_nominee_photos'
+                                                ? audienceNomineePhotos
+                                                : eventParticipantGroups,
   },
 };

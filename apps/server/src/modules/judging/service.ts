@@ -15,6 +15,7 @@ import { HttpError } from '../../middleware/errors.js';
 import { audit } from '../../utils/audit.js';
 import { eventRepository } from '../events/repository.js';
 import { judgingRepository } from './repository.js';
+import { audienceAdmin } from '../audience-voting/service.js';
 
 export interface JudgeAccess {
   eventId: string;
@@ -30,9 +31,11 @@ export function judgingService(db: Knex) {
       return run(tx);
     });
   }
-  async function state(eventId: string): Promise<JudgingState | null> {
+  async function state(eventId: string, publicRead = false): Promise<JudgingState | null> {
     return db.transaction(
       async (tx) => {
+        if (publicRead && (await eventRepository(tx).byId(eventId))?.status !== 'active')
+          throw new HttpError(404, 'This event is unavailable.');
         const repo = judgingRepository(tx),
           contest = await repo.contest(eventId);
         if (!contest) return null;
@@ -42,6 +45,7 @@ export function judgingService(db: Knex) {
             ? judgingResults(contest.setup, ballots, judges.length)
             : [];
         return {
+          audience: await audienceAdmin(tx, eventId, contest.audience_display),
           title: contest.setup.title,
           status: contest.status,
           contestants: contest.setup.contestants,
@@ -51,10 +55,14 @@ export function judgingService(db: Knex) {
             name: j.name,
             submitted: ballots.filter((b) => b.judge_id === j.id).length,
           })),
-          results: judgingRevealResults(results, contest.reveal_mode),
+          results:
+            !contest.audience_display && contest.reveal_phase === 'revealed'
+              ? judgingRevealResults(results, contest.reveal_mode)
+              : [],
           availableRanks: [...new Set(results.map((result) => result.rank))],
           reveal: {
             mode: contest.reveal_mode,
+            phase: contest.reveal_phase,
             version: contest.reveal_version,
             revealedAt: contest.revealed_at?.toISOString() ?? null,
           },
@@ -82,7 +90,6 @@ export function judgingService(db: Knex) {
           throw new HttpError(409, 'Finalize judging before revealing results.');
         if (contest.reveal_version !== input.version)
           throw new HttpError(409, 'The display changed. Review the current reveal and try again.');
-        if (contest.reveal_mode === input.mode) return;
         const results = judgingResults(
           contest.setup,
           await repo.ballots(eventId),
@@ -93,11 +100,35 @@ export function judgingService(db: Knex) {
             409,
             'There is no contestant at this rank. Equal scores share a rank.',
           );
-        await repo.reveal(eventId, input.mode);
-        await audit(tx, actor, eventId, 'judging.revealed', 'event', eventId, {
-          mode: input.mode,
-          version: input.version + 1,
-        });
+        const phase = input.action === 'tease' ? 'teasing' : 'revealed';
+        if (input.mode === 'all' && phase === 'teasing')
+          throw new HttpError(400, 'Full results do not have a teaser.');
+        if (
+          !contest.audience_display &&
+          contest.reveal_mode === input.mode &&
+          contest.reveal_phase === phase
+        )
+          return;
+        if (
+          phase === 'revealed' &&
+          input.mode !== 'all' &&
+          (contest.reveal_mode !== input.mode || contest.reveal_phase !== 'teasing')
+        )
+          throw new HttpError(409, 'Start the teaser for this place before revealing its winner.');
+        await repo.reveal(eventId, input.mode, phase);
+        await audit(
+          tx,
+          actor,
+          eventId,
+          phase === 'teasing' ? 'judging.teased' : 'judging.revealed',
+          'event',
+          eventId,
+          {
+            mode: input.mode,
+            phase,
+            version: input.version + 1,
+          },
+        );
       });
     },
     async create(eventId: string, actor: string, setup: JudgingSetup) {
@@ -149,7 +180,7 @@ export function judgingService(db: Knex) {
               'Every judge must submit every contestant scorecard before closing.',
             );
         }
-        if (action === 'publish') await repo.reveal(eventId, 'all');
+        if (action === 'publish') await repo.reveal(eventId, 'all', 'revealed');
         else
           await repo.status(
             eventId,
@@ -214,12 +245,22 @@ export function judgingService(db: Knex) {
         });
       });
     },
-    async publicState(code: string): Promise<JudgingPublicState> {
-      const event = await eventRepository(db).byCode(code);
+    async publicState(code?: string): Promise<JudgingPublicState> {
+      const events = eventRepository(db);
+      const event = await (code ? events.byCode(code) : events.active());
       if (!event) throw new HttpError(404, 'This event is unavailable.');
-      const current = await state(event.id);
+      const current = await state(event.id, true);
       if (!current) throw new HttpError(404, 'No dance contest is configured.');
       return {
+        eventCode: event.code,
+        audience: {
+          status: current.audience.status,
+          phase: current.audience.phase,
+          version: current.audience.version,
+          display: current.audience.display,
+          revealedAt: current.audience.revealedAt,
+          winners: current.audience.winners,
+        },
         title: current.title,
         status: current.status,
         results: current.status === 'published' ? current.results : [],

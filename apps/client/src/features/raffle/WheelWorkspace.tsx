@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { Disc3, Maximize, Monitor, ShieldCheck, Trophy } from 'lucide-react';
+import { Disc3, Maximize, Monitor, Trophy } from 'lucide-react';
 import type { PrizeSummary, PoolEntry, RaffleState } from '@wheel/shared';
 import { api, ApiError } from '../../services/api';
 import { useEvents } from '../../hooks/useEvents';
@@ -113,9 +113,7 @@ export function WheelWorkspace() {
     <>
       <div className="page-heading">
         <div>
-          <span className="section-kicker">A LITTLE CHRISTMAS LUCK</span>
           <h1>Wheel Picker</h1>
-          <p>One fair draw. A moment everyone remembers.</p>
         </div>
         <div className="inline-actions wrap">
           <Button asChild variant="outline">
@@ -293,7 +291,7 @@ export function WheelWorkspace() {
                     : 'Excluded'}
                 </dd>
                 <dt>Duration</dt>
-                <dd>{event.spinDurationMs / 1000} seconds</dd>
+                <dd>{prize ? prize.spinDurationMs / 1000 : '—'} seconds</dd>
                 <dt>Confirmation</dt>
                 <dd>{event.requireConfirmation ? 'Required' : 'Automatic after reveal'}</dd>
                 <dt>Prize stock</dt>
@@ -343,16 +341,6 @@ export function WheelWorkspace() {
               {draw && wheel.ready && (
                 <WinnerActions draw={draw} readOnly={event.status !== 'active'} />
               )}
-            </div>
-          </section>
-          <section className="panel raffle-fairness">
-            <ShieldCheck size={19} />
-            <div>
-              <strong>Selected once. Saved before the spin.</strong>
-              <p>
-                The server selects uniformly from a frozen participant snapshot. Names remain fixed
-                during the spin; the wheel settles on the recorded winner after reveal.
-              </p>
             </div>
           </section>
           {pool.data && (

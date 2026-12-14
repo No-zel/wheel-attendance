@@ -18,7 +18,29 @@ Phase 4 requires no new database migration.
 
 ## Dance contest judging
 
-Run `npm run db:migrate` for migration 010, then open **Dance Judging** in the
+Apply migrations through `021_audience_nominee_photos` with `npm run db:migrate` to
+enable participant-based voting for the audience **Best Dancer** award.
+
+In **Dance Judging**, search for an event participant, select their name, and
+click **Add nominee**. Repeat for each nominee, then select **Open audience
+voting**. Open **Voting display** at `/display/judging` to project the active
+event's QR. The QR opens `/vote/:eventCode`, and the active ballot is also
+available at `/vote`. Use the server's LAN address so phones can reach the page.
+
+Employees type the start of their name, select it from the suggestions, and
+choose a nominee. An active event participant can vote once, including before
+check-in. The selected name must identify a single event participant. Names
+alone do not verify who is submitting. Opening the ballot publishes the nominees'
+names and copies of their available check-in pictures for the duration of voting.
+
+**Close audience voting** permanently freezes its result. Complete and finalize
+the judges' scorecards, then use **Tease Best Dancer** and **Reveal Best Dancer**
+to announce the audience winner on the existing judging projector. Ties share
+the award; an empty poll cannot be finalized. The reveal stays hidden until the
+explicit reveal action. Selecting a judges' place or **Show full results** switches
+the projector back to the judges' results without changing either award's history.
+
+Run `npm run db:migrate` through migration 014, then open **Dance Judging** in the
 admin workspace. Select an active event and create a contest with at least two
 contestants, judge names and scoring criteria. Enter criteria as `name | weight`,
 one per line; weights must total 100%. Setup is fixed after creation, with one
@@ -38,9 +60,13 @@ averaged equally across judges for a total out of 10; exact ties share a rank (1
 Weights are hidden on the phone scorecard. Existing submitted scores are displayed
 on the equivalent ten-point scale while their stored history remains unchanged.
 
-Review results privately, then choose **Publish winners**. **Winner display** opens
-the read-only projector at `/display/judging/:eventCode`, which refreshes every
-three seconds. No scores or contestant rankings are public before publication.
+After closing judging, choose **Tease 3rd place**, **Tease 2nd place**, or **Tease Champion**.
+The projector shows “Congratulations to…” and waits indefinitely. Click the same
+button, now labeled **Reveal**, to announce that place's winner and score. The
+teaser persists across reloads and never includes winner names or scores in its
+API response. Ties reveal together. **Show full results** displays the rankings.
+**Winner display** opens the read-only projector at `/display/judging/:eventCode`,
+which refreshes every second. Results remain hidden until explicitly revealed.
 
 For phones, use the host's LAN address when opening the admin workspace and
 generating invitations; `localhost` links work only on the host itself. Phones
@@ -194,7 +220,7 @@ refresh without repeated confetti/chimes, reduced motion and blocked storage.
   attendance, confirmed winner summaries, department progress and socket status.
 - `/admin/events`: create/edit, activate/archive, registration settings, themes,
   sanitized PNG/JPEG branding and eligibility rules.
-- `/admin/attendance`: direct registration, private photos, name/department search,
+- `/admin/attendance`: roster import, direct registration, private photos, name/department search,
   attendance history, reasoned corrections and CSV export. The old Participants
   URL redirects here.
 - `/admin/prizes`: prize creation/editing, category/order, quantity, previous-winner
@@ -236,29 +262,35 @@ packages (Inter and Playfair Display under their included SIL Open Font Licenses
    registration until an administrator explicitly opens it.
 2. In **Events ? Edit event**, enable **Open attendance registration**. Enable
    **self-registration** if guests should register on their phones.
-3. Share **Attendance QR** or `/attendance/:eventCode`. Guests enter only their
-   **name**, **department**, and a **required photo/selfie**. **Take a selfie**
+3. In **Attendance**, select **Import roster** to upload a CSV or XLSX for the
+   selected event. Headers such as `group,last_name,first_name,department` map
+   automatically. Employee IDs are optional. Group values belong to the event
+   and appear in the attendance table and CSV export. Re-import a nonblank
+   group for a unique existing roster match to update the assignment.
+4. Share **Attendance QR** or `/attendance/:eventCode`. Employees can type part
+   of their name and select a roster suggestion to fill in their official name
+   and department. Guests can enter those details manually. Both need a photo.
+   **Take a selfie**
    opens the device camera picker where supported; **Choose photo** uploads an
    existing JPEG/PNG. Selecting a photo shows a preview before submission.
-4. **Register and check in** creates the guest identity, event assignment and
-   attendance in one transaction. There is no separate Participants screen or
-   credential issuance step. Existing event identities are reused when a single
-   matching name/department has no attendance yet; ambiguous or already-recorded
-   details require event-team review. Names alone do not prove identity.
-5. Admins use **Attendance ? Register attendance** to enter name and department
+5. **Register and check in** records attendance against the selected roster entry.
+   For manual registration, it reuses a unique match by name and department or
+   creates the guest identity and attendance in one transaction. Ask the event
+   team to review ambiguous names or existing attendance.
+6. Admins use **Attendance ? Register attendance** to enter name and department
    and optionally add a photo. Saving immediately records present attendance.
    Registration staff can review attendance and photos through `/station`;
    creating registrations and correcting attendance remain admin actions.
-6. Photos are limited to **2 MB** and **16 megapixels**, decoded, resized to at most
+7. Photos are limited to **2 MB** and **16 megapixels**, decoded, resized to at most
    **512?512**, stripped of metadata and stored as PNG bytes in PostgreSQL.
    Only authenticated admins and registration staff can retrieve photos.
    Public event/raffle responses and socket notifications never include them.
-7. Request IDs make retries idempotent. Registrations serialize on the event row,
+8. Request IDs make retries idempotent. Registrations serialize on the event row,
    so closing registration or starting a raffle cannot leave partial guests or
    change the frozen draw pool. New guests can register during a spin or while a
    winner awaits confirmation; they become eligible for future draws only. Corrected attendance must be restored by an admin;
    submitting the form again cannot reactivate it.
-8. Search/filter Attendance by name, department or present/voided status. Admins
+9. Search/filter Attendance by name, department or present/voided status. Admins
    can open **Attendance history**, supply a reason and void or restore a record.
    The original check-in, photo and audit history remain intact. CSV export remains
    available; existing event history and legacy credential APIs are retained.
@@ -280,7 +312,8 @@ awaiting confirmation. Apply migration `005_prize_preview` with `npm run db:migr
    previous-winner exception for prizes whose category may award prior winners.
    Deactivate prizes to remove them from future draws without deleting history.
 2. In **Events**, configure attendance/department eligibility, previous-winner
-   exclusion, winner confirmation and spin duration (3,000–30,000 milliseconds).
+   exclusion and winner confirmation. Set each prize's spin duration in its prize editor
+   (5–30 whole seconds, default 5, including the final slowdown).
    Only active participant profiles assigned to this event enter the pool. The
    overview count uses event rules; the selected prize's exception can change its pool.
 3. Open **Wheel Picker** as an admin, or `/operator` as a raffle operator. Select
@@ -341,7 +374,8 @@ Apply additive migration `006_name_picker` with `npm run db:migrate`. Open **Nam
 in the admin sidebar (`/admin/name-picker`) and select an event. Paste up to 500 names
 (120 characters each). Use **Commas or new lines** to preserve full names, or **Spaces**
 for single-word names. Empty entries and case-insensitive duplicates are removed.
-Choose whether picked names should be excluded from later spins, then click
+Set **Spin duration (seconds)** (5–30 whole seconds, default 5) and choose whether
+picked names should be excluded from later spins, then click
 **Save list & reset picks**. Saving starts a fresh round and retains previous pick history.
 
 Activate the event, open **Open name picker display** on the projector, and click
@@ -352,6 +386,55 @@ Lists cannot change during a spin. Unsaved edits must be saved or discarded befo
 Selections and snapshots persist in PostgreSQL; the server reveals the name only after
 the recorded spin deadline. Reloading either screen recovers the same result.
 Attendance, participant profiles, raffle eligibility and prize stock are unaffected.
+
+## Host the Question Game
+
+Apply migrations through `018_question_presets` with `npm run db:migrate`. Open
+**Question Game** in the admin navigation and select an active event. Prepare a
+question, four answers and the correct letter, then press **Show question**.
+Only the question appears on the projector initially.
+**Show question** introduces it with a short fade, upward slide and focus
+transition. It plays once per host action, including repeated questions; polling
+and refreshes do not replay it. Reduced motion disables the transition.
+The entrance includes a brief gold star, falling snowflakes, holly and a festive
+ribbon flourish. The decorations clear after about two seconds, stop in hidden
+tabs, and are suppressed with reduced motion.
+
+The **Question presets** section stores up to 100 prepared questions per event.
+Enter a question and choose **Add to presets**, then **New question** to prepare
+another. Use **Load question** on a saved card to edit it, **Save preset changes**
+to update it, or **Remove preset** to remove it from the list. Saving, loading or
+removing a preset does not change the live question or its recorded history.
+Presets can be prepared for draft events, remain private to administrators, and
+persist in PostgreSQL across sessions. Press **Show question** to put the loaded
+question on the projector.
+
+Use **Open game display** to open `/display/question-game/:eventCode` on the
+projector. Press **Reveal A–D choices** when ready, and have players line up at
+their chosen letter in the room. Set a countdown from 1 to 120 seconds and press
+**Start countdown** to reveal the correct answer automatically. For a slower reveal,
+press **Reveal next answer (A)** to show just A, then press again for B, C and D.
+You can switch to **Reveal A–D choices** at any time to show the remaining choices
+together. All four choices must be visible before starting the countdown or
+revealing the correct answer. Each revealed choice is saved and shared with the
+projector, including after a refresh. Each one-by-one reveal briefly spotlights
+that letter and choice in a Christmas-themed modal, which closes automatically
+or with Escape/the close button. Refreshes and bulk reveals do not replay the
+spotlight; hidden tabs stop it and reduced-motion preferences disable its motion.
+The newly revealed choice joins the board only after its spotlight closes, with
+a brief card entrance; previously shown choices remain in place behind the modal.
+**Show answer
+now** reveals immediately, with or without a running countdown. **Clear display**
+returns to the waiting screen. Recent questions can be loaded into the editor
+and shown again; editing alone never changes the live display.
+
+Questions, action versions, request keys and countdown deadlines persist per
+event in PostgreSQL. The public API withholds choices before their reveal and
+the correct letter until the server deadline or explicit host reveal. A
+disconnected projector retains the last verified state and waits for server
+confirmation before revealing. The projector is read-only; all game commands
+require an administrator session and CSRF protection. This game uses physical
+lineups and does not collect participant responses or scores.
 
 ## Host Bingo
 

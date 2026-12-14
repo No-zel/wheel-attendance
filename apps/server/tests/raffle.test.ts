@@ -121,7 +121,7 @@ before(async () => {
   admin = await login();
   staff = await login('staff@example.test');
   operator = await login('operator@example.test');
-  await eventSettings({ spinDurationMs: 5000, registrationOpen: true, selfServiceEnabled: true });
+  await eventSettings({ registrationOpen: true, selfServiceEnabled: true });
 });
 after(async () => {
   sockets.forEach((s) => s.disconnect());
@@ -586,6 +586,7 @@ test('independent name lists parse full names or spaces and require admin, CSRF 
   assert.equal(saved.title, input.title);
   assert.deepEqual(saved.names, ['Ana Santos', 'Ben Cruz', 'Carla Reyes']);
   assert.equal(saved.list.version, 1);
+  assert.equal(saved.list.spinDurationMs, 5000);
   await put(`/name-picker/${eventId}`, input).expect(409);
   const other = (
     await post('/events', {
@@ -731,4 +732,57 @@ test('name picks persist once, freeze independent rosters, conceal selections un
   }
   assert.deepEqual(await counts(), beforeCounts);
   assert.equal((await db('name_picker_draws').where('id', id)).length, 1);
+});
+
+test('prize and name-picker durations persist independently and freeze into retry-safe draws', async () => {
+  const input = {
+    eventId,
+    name: 'Longer prize spin',
+    category: 'Minor Prize',
+    quantity: 1,
+    spinDurationMs: 8000,
+  };
+  await post('/prizes', { ...input, spinDurationMs: 4000 }).expect(400);
+  const prize = (await post('/prizes', input).expect(201)).body.prize;
+  assert.equal(prize.spinDurationMs, 8000);
+  const requestId = randomUUID();
+  const first = await draw(prize.id, requestId);
+  assert.equal(Date.parse(first.revealAt) - Date.parse(first.startsAt), 5500);
+  assert.equal(
+    (await db('raffle_draws').where('id', first.id).first()).prize_snapshot.spinDurationMs,
+    8000,
+  );
+  await put(`/prizes/${prize.id}`, { ...prize, spinDurationMs: 9000 }).expect(409);
+  const retry = await draw(prize.id, requestId);
+  assert.equal(retry.id, first.id);
+  assert.equal(retry.revealAt, first.revealAt);
+  assert.equal((await raffleService(db, () => {}).state(eventId)).draw!.revealAt, first.revealAt);
+
+  const current = (await namePickerService(db).state(eventId)) as NamePickerAdminState;
+  const list = {
+    names: ['Independent A', 'Independent B'],
+    removePicked: false,
+    version: current.list.version,
+    spinDurationMs: 12000,
+  };
+  await put(`/name-picker/${eventId}`, { ...list, spinDurationMs: 5500 }).expect(400);
+  const saved = (await put(`/name-picker/${eventId}`, list).expect(200))
+    .body as NamePickerAdminState;
+  assert.equal(saved.list.spinDurationMs, 12000);
+  const pickRequest = { requestId: randomUUID(), version: saved.list.version };
+  const picked = (await post(`/name-picker/${eventId}/pick`, pickRequest).expect(201))
+    .body as NamePickerAdminState;
+  assert.equal(Date.parse(picked.draw!.revealAt) - Date.parse(picked.draw!.startsAt), 9500);
+  assert.equal(picked.draw!.winner, null);
+  await put(`/name-picker/${eventId}`, {
+    ...list,
+    version: saved.list.version,
+    spinDurationMs: 15000,
+  }).expect(409);
+  const repeated = (await post(`/name-picker/${eventId}/pick`, pickRequest).expect(201))
+    .body as NamePickerAdminState;
+  assert.equal(repeated.draw!.id, picked.draw!.id);
+  assert.equal(repeated.draw!.revealAt, picked.draw!.revealAt);
+  const recovered = await namePickerService(db).state(eventId);
+  assert.equal(recovered.draw!.revealAt, picked.draw!.revealAt);
 });

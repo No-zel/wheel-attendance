@@ -58,6 +58,8 @@ test.describe.serial('Phase 3 raffle rehearsal', () => {
     await page.getByRole('link', { name: 'Prizes', exact: true }).click();
     await page.getByRole('button', { name: 'Add prize', exact: true }).click();
     const dialog = page.getByRole('dialog');
+    await expect(dialog.getByLabel('Spin duration (seconds)')).toHaveValue('5');
+    await dialog.getByLabel('Spin duration (seconds)').fill('6');
     await dialog.getByLabel('Prize name', { exact: true }).fill('Rehearsal grand prize');
     await dialog
       .getByRole('combobox', { name: 'Category', exact: true })

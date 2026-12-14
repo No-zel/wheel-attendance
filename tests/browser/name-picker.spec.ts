@@ -39,6 +39,8 @@ test('admin pasted names drive a separate projector wheel, persist, and reveal t
   // API setup changes the active event outside the UI's query cache.
   await page.goto('/admin/name-picker');
   await expect(page).toHaveURL(/\/admin\/name-picker$/);
+  await expect(page.getByRole('spinbutton', { name: 'Spin duration (seconds)' })).toHaveValue('5');
+  await page.getByRole('spinbutton', { name: 'Spin duration (seconds)' }).fill('6');
   await page
     .getByRole('textbox', { name: 'Display title', exact: true })
     .fill('Holiday Lucky Names');
@@ -52,6 +54,7 @@ test('admin pasted names drive a separate projector wheel, persist, and reveal t
   await page.getByRole('button', { name: 'Save list & reset picks' }).click();
   await expect(page.getByRole('button', { name: 'Pick a name', exact: true })).toBeEnabled();
   await page.reload();
+  await expect(page.getByRole('spinbutton', { name: 'Spin duration (seconds)' })).toHaveValue('6');
   await expect(page.getByRole('textbox', { name: 'Display title', exact: true })).toHaveValue(
     'Holiday Lucky Names',
   );

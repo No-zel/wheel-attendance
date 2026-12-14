@@ -2102,6 +2102,13 @@ legend {
   color: #38251d;
   border-color: #b99560;
 }
+.public-checkin-form .name-suggestions {
+  border-color: #b99560;
+  color: var(--foreground);
+}
+.public-checkin-form .name-suggestions small {
+  color: var(--muted-foreground);
+}
 .public-checkin-form .button {
   background: #dbbb82;
   color: #38251d;
@@ -2401,23 +2408,6 @@ legend {
 .raffle-control-content .winner-actions .button {
   width: 100%;
   font-size: 11px;
-}
-.raffle-fairness {
-  display: flex;
-  align-items: flex-start;
-  gap: 11px;
-  padding: 17px;
-  color: #99793f;
-}
-.raffle-fairness strong {
-  font-size: 10px;
-  font-weight: 500;
-}
-.raffle-fairness p {
-  color: var(--muted-foreground);
-  font-size: 10px;
-  line-height: 1.8;
-  margin-top: 6px;
 }
 .pool-preview {
   padding: 14px 18px;

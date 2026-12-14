@@ -1,6 +1,7 @@
 import type { Knex } from 'knex';
 import type { PrizeInput, PrizeSummary } from '@wheel/shared';
 export interface PrizeRow {
+  spin_duration_ms: number;
   id: string;
   event_id: string;
   name: string;
@@ -16,6 +17,7 @@ export interface PrizeRow {
   claimed?: number;
 }
 export const prizeSummary = (p: PrizeRow): PrizeSummary => ({
+  spinDurationMs: p.spin_duration_ms,
   id: p.id,
   eventId: p.event_id,
   name: p.name,
@@ -48,6 +50,7 @@ export function prizesRepository(db: Knex) {
       tx<PrizeRow>('prizes').where({ id, event_id: eventId }).forUpdate().first(),
     save: async (tx: Knex, eventId: string, input: PrizeInput, id?: string) => {
       const values = {
+        spin_duration_ms: input.spinDurationMs,
         name: input.name,
         description: input.description,
         category: input.category,

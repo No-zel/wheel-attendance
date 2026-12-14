@@ -166,6 +166,16 @@
   flex: 1;
   min-width: 0;
 }
+.judging-rank[data-rank='2'] {
+  color: #d9e0f2;
+}
+.judging-rank[data-rank='3'] {
+  color: #e0a67e;
+}
+.judging-projector .judging-rank svg {
+  width: clamp(28px, 3vw, 44px);
+  height: clamp(28px, 3vw, 44px);
+}
 .judging-rankings h2 {
   margin: 5px 0;
   overflow-wrap: anywhere;
@@ -358,12 +368,16 @@
   line-height: 1.6;
 }
 .judging-projector {
+  position: relative;
   min-height: 100dvh;
-  padding: 30px max(24px, 8vw);
+  padding: clamp(24px, 5dvh, 48px) max(24px, 8vw);
   background: radial-gradient(ellipse at top, #432855, #150c21 65%);
   color: #f7f1fb;
 }
 .judging-projector-top {
+  position: absolute;
+  top: 16px;
+  right: 24px;
   display: flex;
   justify-content: flex-end;
   align-items: center;
@@ -373,21 +387,18 @@
 }
 .judging-projector header {
   text-align: center;
-  margin-top: 60px;
+  padding-inline: 40px;
 }
 .judging-projector h1 {
   font-family: 'Playfair Display', serif;
-  font-size: clamp(36px, 5vw, 76px);
-  margin: 18px 0;
-}
-.judging-projector-caption {
-  text-align: center;
-  color: #c9b8d6;
-  font-size: 20px;
+  font-size: clamp(30px, 3.6vw, 56px);
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+  margin: 0;
 }
 .judging-projector .judging-rankings {
   max-width: 1000px;
-  margin: 40px auto;
+  margin: 24px auto;
 }
 .judging-projector .judging-rankings li {
   background: #ffffff08;
@@ -398,17 +409,14 @@
   border-color: #b18a41;
 }
 .judging-projector .judging-rankings h2 {
-  font-size: clamp(20px, 3vw, 40px);
+  font-size: clamp(28px, 3.4vw, 48px);
+}
+.judging-projector .judging-rankings small {
+  font-size: clamp(14px, 1.3vw, 20px);
 }
 .judging-projector .judging-rankings li > strong {
   color: #e7c47b;
-}
-.judging-projector footer {
-  text-align: center;
-  color: #ad9cbb;
-  padding: 30px;
-  font-size: 12px;
-  letter-spacing: 0.1em;
+  font-size: clamp(28px, 3vw, 40px);
 }
 .judging-waiting {
   text-align: center;
@@ -427,9 +435,13 @@
   isolation: isolate;
   overflow: hidden;
   text-align: center;
-  max-width: 1100px;
-  margin: 24px auto;
-  padding: 32px 20px;
+  max-width: 1280px;
+  min-height: calc(100dvh - 210px);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  margin: clamp(16px, 3dvh, 32px) auto 0;
+  padding: clamp(16px, 3dvh, 28px) 20px;
   border-radius: 28px;
   --reveal-color: #e7c47b;
 }
@@ -444,29 +456,57 @@
   inset: 0;
   z-index: -1;
   background: radial-gradient(
-    ellipse at 50% 30%,
-    color-mix(in srgb, var(--reveal-color) 20%, transparent),
-    transparent 68%
+    ellipse 60% 110% at 50% -20%,
+    color-mix(in srgb, var(--reveal-color) 26%, transparent),
+    transparent 85%
+  );
+  mask-image: conic-gradient(
+    from 150deg at 50% -25%,
+    transparent,
+    #000 12deg 48deg,
+    transparent 60deg
   );
   pointer-events: none;
 }
 .judging-reveal-trophy {
   display: block;
+  width: clamp(56px, 10dvh, 96px);
+  height: clamp(56px, 10dvh, 96px);
   margin: 0 auto;
   color: var(--reveal-color);
   filter: drop-shadow(0 0 24px #e7c47b55);
 }
 .judging-reveal-place {
+  margin: 12px 0 24px;
   text-transform: uppercase;
   letter-spacing: 0.22em;
-  font-size: clamp(18px, 2.5vw, 30px);
+  font-size: clamp(26px, 3.2vw, 46px);
+  line-height: 1.2;
   color: var(--reveal-color);
   font-weight: 700;
 }
 .judging-reveal-suspense {
-  min-height: 190px;
+  grid-area: 1 / 1;
+  align-self: center;
   font-family: 'Playfair Display', serif;
   font-size: clamp(22px, 3vw, 38px);
+}
+.judging-reveal-stage {
+  display: grid;
+  min-height: calc(32dvh + 24px);
+}
+.judging-winner-content {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+.judging-winner-content[aria-hidden='true'] {
+  visibility: hidden;
+}
+.judging-reveal-suspense {
+  animation: judging-teaser-enter 700ms ease-out both;
+}
+.judging-reveal-suspense.exiting {
+  animation: judging-teaser-exit 450ms ease-in both;
 }
 .judging-reveal-suspense span {
   display: inline-block;
@@ -474,20 +514,43 @@
   animation: judging-spark 900ms ease-in-out 2;
 }
 .judging-winner-reveal .judging-rankings {
-  margin: 28px auto;
+  max-width: none;
+  margin: 0 auto;
 }
-.judging-winner-reveal .judging-rankings li {
-  border-color: var(--reveal-color);
-  background: #ffffff08;
+.judging-winner-reveal .judging-rankings li,
+.judging-winner-reveal .judging-rankings li.champion {
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  min-height: 32dvh;
+  padding: clamp(20px, 4dvh, 36px) 24px;
+  border-color: #ffffff1a;
+  background: linear-gradient(180deg, #ffffff06, #ffffff02);
+}
+.judging-winner-reveal .judging-rankings li > div {
+  flex: none;
+  width: 100%;
+}
+.judging-winner-reveal .judging-rankings li > strong {
+  color: var(--reveal-color);
+  font-size: clamp(30px, 3.4vw, 46px);
+}
+.judging-winner-reveal .judging-rankings li > strong small {
+  display: inline;
+  color: #c9b8d6;
 }
 .judging-winner-reveal .judging-rankings h2 {
-  font-size: clamp(28px, 4vw, 58px);
+  font-size: clamp(40px, 6vw, 88px);
+  line-height: 1.15;
 }
-.celebrating .judging-winner-content {
-  animation: judging-winner-enter 1100ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+.celebrating[data-phase='winner'] .judging-winner-content {
+  animation: judging-winner-enter 1400ms cubic-bezier(0.22, 1, 0.36, 1) 200ms both;
 }
-.celebrating .judging-reveal-trophy {
-  animation: judging-trophy-enter 1600ms ease-out both;
+[data-phase='intro'] .judging-reveal-trophy {
+  animation: judging-trophy-enter 1400ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.celebrating[data-phase='winner'] .judging-reveal-trophy {
+  animation: judging-trophy-glow 1600ms ease-in-out both;
 }
 .judging-reveal-confetti {
   position: absolute;
@@ -514,21 +577,54 @@
 @keyframes judging-winner-enter {
   from {
     opacity: 0;
-    transform: translateY(32px) scale(0.94);
+    transform: translateY(20px) scale(0.98);
+    filter: blur(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0);
+  }
+}
+@keyframes judging-trophy-enter {
+  from {
+    opacity: 0;
+    transform: translateY(20px) scale(0.82);
   }
   to {
     opacity: 1;
     transform: translateY(0) scale(1);
   }
 }
-@keyframes judging-trophy-enter {
+@keyframes judging-trophy-glow {
+  0%,
+  100% {
+    transform: scale(1);
+    filter: drop-shadow(0 0 24px #e7c47b55);
+  }
+  45% {
+    transform: scale(1.14);
+    filter: drop-shadow(0 0 40px #e7c47b99);
+  }
+}
+@keyframes judging-teaser-enter {
   from {
     opacity: 0;
-    transform: translateY(18px) scale(0.6) rotate(-12deg);
+    transform: translateY(8px);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1) rotate(0);
+    transform: translateY(0);
+  }
+}
+@keyframes judging-teaser-exit {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-8px);
   }
 }
 @keyframes judging-spark {
@@ -589,6 +685,9 @@
     padding: 20px;
   }
   .judging-projector header {
-    margin-top: 40px;
+    padding-inline: 32px;
+  }
+  .judging-winner-reveal {
+    padding-inline: 0;
   }
 }
