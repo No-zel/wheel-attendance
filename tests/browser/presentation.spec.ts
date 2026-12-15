@@ -265,7 +265,7 @@ test.describe.serial('Phase 4 projector rehearsal', () => {
       await display.close();
     }
   });
-  test('gesture-enabled native audio ticks during a spin and does not repeat its reveal chime', async ({
+  test('gesture-enabled wheel ticks slow down, stop at landing and play one reveal chime', async ({
     page,
     browser,
   }) => {
@@ -277,9 +277,22 @@ test.describe.serial('Phase 4 projector rehearsal', () => {
         const oscillator = original.call(this),
           start = oscillator.start.bind(oscillator);
         oscillator.start = (...args: Parameters<OscillatorNode['start']>) => {
-          document.documentElement.dataset.audioStarts = String(
-            Number(document.documentElement.dataset.audioStarts ?? 0) + 1,
-          );
+          const data = document.documentElement.dataset;
+          data.audioStarts = String(Number(data.audioStarts ?? 0) + 1);
+          if (oscillator.type === 'triangle') {
+            const motion = document.querySelector<HTMLCanvasElement>('.wheel-face')?.dataset.motion;
+            if (motion === 'spinning') {
+              data.fastestSpinTick = String(
+                Math.max(Number(data.fastestSpinTick ?? 0), oscillator.frequency.value),
+              );
+            } else if (motion === 'settling') {
+              data.lowestSettlingTick = String(
+                Math.min(Number(data.lowestSettlingTick ?? Infinity), oscillator.frequency.value),
+              );
+            } else {
+              data.tickOutsideSpin = 'true';
+            }
+          }
           start(...args);
         };
         return oscillator;
@@ -301,6 +314,12 @@ test.describe.serial('Phase 4 projector rehearsal', () => {
       await expect(display.locator('.presentation-effects')).toHaveAttribute('data-bursts', '1');
       const starts = Number(await display.locator('html').getAttribute('data-audio-starts'));
       expect(starts).toBeGreaterThan(4);
+      const html = display.locator('html');
+      const spinPitch = Number(await html.getAttribute('data-fastest-spin-tick'));
+      const settlePitch = await html.getAttribute('data-lowest-settling-tick');
+      expect(settlePitch).not.toBeNull();
+      expect(Number(settlePitch)).toBeLessThan(spinPitch - 300);
+      expect(await html.getAttribute('data-tick-outside-spin')).toBeNull();
       await expect
         .poll(() => display.locator('.presentation-effects').getAttribute('data-effect'), {
           timeout: 7000,

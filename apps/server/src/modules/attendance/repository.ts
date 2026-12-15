@@ -28,6 +28,7 @@ export function attendanceRepository(db: Knex) {
         .limit(8),
     rosterEntry: (eventId: string, participantId: string) =>
       roster(eventId)
+        .leftJoin('departments as d', 'd.id', 'p.department_id')
         .leftJoin('attendance as a', function () {
           this.on('a.event_id', '=', 'ep.event_id').andOn(
             'a.participant_id',
@@ -36,7 +37,12 @@ export function attendanceRepository(db: Knex) {
           );
         })
         .where('p.id', participantId)
-        .select('p.id', 'a.id as attendanceId')
+        .select(
+          'p.id',
+          'a.id as attendanceId',
+          db.raw(`${normalizedName} AS name`),
+          'd.name as department',
+        )
         .first(),
     duplicate: (eventId: string, input: ManualRegistrationInput) =>
       db('event_participants as ep')

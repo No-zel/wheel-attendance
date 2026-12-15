@@ -50,6 +50,11 @@ export async function registerAttendance(
         throw new HttpError(409, 'This roster entry changed. Search for your name again.');
       if (person.attendanceId)
         throw new HttpError(409, 'Attendance is already recorded. Please see the event team.');
+      if (!actor && (!person.name?.trim() || !person.department?.trim()))
+        throw new HttpError(
+          400,
+          'Ask the event team to complete your name and department on the roster before registering.',
+        );
       participantId = person.id;
     } else {
       const matches = await repository.duplicate(eventId, input);

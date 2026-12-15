@@ -4,6 +4,7 @@ import {
   settleRotation,
   wheelMotion,
   wheelSettleMs,
+  wheelTickSpeed,
   winnerHoldMs,
   winnerSettle,
 } from './wheelMotion';
@@ -18,6 +19,7 @@ export function WheelCanvas({
   reducedMotion,
   namePicker = false,
   onSettled,
+  onTick,
 }: {
   draw: RaffleDraw | null;
   serverOffset?: number;
@@ -26,6 +28,7 @@ export function WheelCanvas({
   reducedMotion?: boolean;
   namePicker?: boolean;
   onSettled?: (drawId: string) => void;
+  onTick?: (speed: number) => void;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null),
     decoration = useRef<HTMLCanvasElement>(null),
@@ -35,6 +38,7 @@ export function WheelCanvas({
   const previous = useRef<{
     id: string;
     rotation: number;
+    frameAt: number;
     revealed: boolean;
     settleFrom: number;
     settleAt: number | null;
@@ -214,12 +218,14 @@ export function WheelCanvas({
       // Ease small polling clock corrections instead of jumping the rotation.
       clockOffset.current += (serverOffset - clockOffset.current) * 0.08;
       const now = Date.now() + clockOffset.current,
+        frameAt = performance.now(),
         motion = draw ? wheelMotion(draw, now, segments) : null,
         verified = !!draw && draw.status !== 'spinning' && !!draw.winner && now >= end;
       let rotation = draw ? (reduced ? 0 : motion!.rotation) : 0,
         settling = false,
         holding = false,
-        notify = false;
+        notify = false,
+        tickSpeed = 0;
       if (draw && motion) {
         const winnerTarget = verified
           ? wheelMotion(draw, now, segments, draw.winner!.segment).target
@@ -228,6 +234,7 @@ export function WheelCanvas({
           previous.current = {
             id: draw.id,
             rotation: verified ? winnerTarget : rotation,
+            frameAt,
             revealed: verified,
             settleFrom: verified ? winnerTarget : rotation,
             settleAt: null,
@@ -240,24 +247,26 @@ export function WheelCanvas({
         if (verified && draw.winner) {
           if (!last.revealed) {
             last.settleFrom = last.rotation;
-            last.settleAt = performance.now();
+            last.settleAt = frameAt;
             last.settleTo = winnerSettle(last.rotation, winnerTarget);
           }
-          const elapsed =
-              last.settleAt === null ? 1 : (performance.now() - last.settleAt) / wheelSettleMs,
+          const elapsed = last.settleAt === null ? 1 : (frameAt - last.settleAt) / wheelSettleMs,
             amount = reduced ? 1 : Math.min(1, Math.max(0, elapsed));
           rotation = settleRotation(last.settleFrom, last.settleTo, amount);
           settling = amount < 1;
           if (!settling && !last.notified) {
-            last.landedAt ??= performance.now();
-            holding = performance.now() - last.landedAt < winnerHoldMs;
+            last.landedAt ??= frameAt;
+            holding = frameAt - last.landedAt < winnerHoldMs;
             if (!holding) {
               last.notified = true;
               notify = true;
             }
           }
         }
+        if (onTick && !reduced && (!verified || settling))
+          tickSpeed = wheelTickSpeed(last.rotation, rotation, frameAt - last.frameAt);
         last.rotation = rotation;
+        last.frameAt = frameAt;
         last.revealed = verified;
       } else previous.current = null;
       el.style.transform = `rotate(${rotation}rad)`;
@@ -268,12 +277,13 @@ export function WheelCanvas({
           : settling
             ? 'settling'
             : 'settled';
+      if (tickSpeed) onTick?.(tickSpeed);
       if (notify && draw) onSettled?.(draw.id);
       if ((draw && !verified) || settling || holding) frame = window.requestAnimationFrame(animate);
     }
     animate();
     return () => window.cancelAnimationFrame(frame);
-  }, [draw, serverOffset, reducedMotion, segments, onSettled]);
+  }, [draw, serverOffset, reducedMotion, segments, onSettled, onTick]);
   return (
     <div className="wheel-canvas-wrap">
       <canvas

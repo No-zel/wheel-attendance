@@ -16,6 +16,22 @@ import { eventRepository } from '../events/repository.js';
 import { judgingRepository } from '../judging/repository.js';
 import { audienceRepository, nominationName, type PollRow } from './repository.js';
 
+const duplicateVoteMessage = 'A vote is already recorded for this name.';
+
+async function findVoter(
+  repo: ReturnType<typeof audienceRepository>,
+  eventId: string,
+  employeeName: string,
+) {
+  const matches = await repo.employeeByName(eventId, employeeName);
+  if (matches.length !== 1)
+    throw new HttpError(
+      400,
+      'Enter your full name as registered, or ask the registration team for help.',
+    );
+  return matches[0]!.id;
+}
+
 export async function audiencePublic(
   db: Knex,
   eventId: string,
@@ -71,6 +87,17 @@ export function audienceVotingService(db: Knex) {
         async (tx) => {
           const { event, repo } = await openBallot(tx, code);
           return (await repo.employees(event.id, name.replace(/\s+/g, ' '))).map((row) => row.name);
+        },
+        { isolationLevel: 'repeatable read', readOnly: true },
+      );
+    },
+    async checkVoter(code: string, employeeName: string) {
+      await db.transaction(
+        async (tx) => {
+          const { event, repo } = await openBallot(tx, code);
+          const participantId = await findVoter(repo, event.id, employeeName);
+          if (await repo.vote(event.id, participantId))
+            throw new HttpError(409, duplicateVoteMessage);
         },
         { isolationLevel: 'repeatable read', readOnly: true },
       );
@@ -246,13 +273,7 @@ export function audienceVotingService(db: Knex) {
         const event = await active(tx, current.id);
         if (event.code !== code) throw new HttpError(404, 'This event is unavailable.');
         const repo = audienceRepository(tx);
-        const matches = await repo.employeeByName(event.id, input.employeeName);
-        if (matches.length !== 1)
-          throw new HttpError(
-            400,
-            'Enter your full name as registered, or ask the registration team for help.',
-          );
-        const participantId = matches[0]!.id;
+        const participantId = await findVoter(repo, event.id, input.employeeName);
         const duplicate = await repo.voteRequest(input.requestId);
         if (duplicate) {
           if (
@@ -264,7 +285,7 @@ export function audienceVotingService(db: Knex) {
           return event.id;
         }
         if (await repo.vote(event.id, participantId))
-          throw new HttpError(409, 'A vote is already recorded for this employee.');
+          throw new HttpError(409, duplicateVoteMessage);
         const poll = await repo.poll(event.id);
         if (poll?.status !== 'open') throw new HttpError(409, 'Audience voting is not open.');
         if (!poll.nominations[input.nomination])

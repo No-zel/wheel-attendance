@@ -100,6 +100,16 @@ test.describe.serial('Phase 2 event day workflow', () => {
     ).toHaveCount(0);
     const guest = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
     try {
+      await guest.addInitScript(() => {
+        navigator.mediaDevices.getUserMedia = async () => {
+          const canvas = document.createElement('canvas');
+          const stream = canvas.captureStream();
+          const context = canvas.getContext('2d')!;
+          context.fillStyle = '#c9a45c';
+          context.fillRect(0, 0, canvas.width, canvas.height);
+          return stream;
+        };
+      });
       await guest.goto(`${new URL(page.url()).origin}/attendance/${code}`);
       const name = guest.getByLabel('Name', { exact: true });
       await name.fill('registered g');
@@ -115,14 +125,27 @@ test.describe.serial('Phase 2 event day workflow', () => {
       await expect(guest.getByRole('alert')).toHaveText(
         'Take a selfie or choose a photo to register.',
       );
+      await guest.getByRole('button', { name: 'Take a selfie', exact: true }).tap();
+      const camera = guest.getByLabel('Selfie camera preview');
+      const capture = guest.getByRole('button', { name: 'Capture photo' });
+      await expect(camera).toHaveAttribute('playsinline', '');
+      await expect(capture).toBeEnabled();
+      const track = await camera.evaluateHandle(
+        (video: HTMLVideoElement) => (video.srcObject as MediaStream).getVideoTracks()[0],
+      );
+      await capture.tap();
+      await expect(guest.getByAltText('Your registration photo preview')).toBeVisible();
+      expect(await track.evaluate((source) => source?.readyState)).toBe('ended');
+      await guest.getByRole('button', { name: 'Remove photo' }).tap();
       const image = await sharp({
-        create: { width: 400, height: 400, channels: 3, background: '#c9a45c' },
+        create: { width: 1024, height: 1024, channels: 3, background: '#c9a45c' },
       })
-        .jpeg()
+        .png({ compressionLevel: 0 })
         .toBuffer();
+      expect(image.length).toBeGreaterThan(2 * 1024 * 1024);
       await guest
         .getByLabel('Choose registration photo')
-        .setInputFiles({ name: 'selfie.jpg', mimeType: 'image/jpeg', buffer: image });
+        .setInputFiles({ name: 'selfie.png', mimeType: 'image/png', buffer: image });
       await expect(guest.getByAltText('Your registration photo preview')).toBeVisible();
       expect(await guest.locator('body').evaluate((el) => el.scrollWidth)).toBeLessThanOrEqual(390);
       await guest.screenshot({ path: '.local/qa/self-registration-mobile.png', fullPage: true });

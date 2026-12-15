@@ -4,6 +4,14 @@ export const wheelSettleMs = WHEEL_SETTLE_MS;
 export const wheelStartMs = 2000;
 export const winnerHoldMs = 2500;
 
+export function wheelTickSpeed(from: number, to: number, elapsedMs: number) {
+  if (elapsedMs <= 0 || elapsedMs > 150) return 0;
+  const speed = ((to - from) * 1000) / elapsedMs;
+  // Space the clicks evenly around the wheel so dense rosters do not drown out the slowdown.
+  const tickAngle = (2 * Math.PI) / 24;
+  return speed >= 0.35 && Math.floor(to / tickAngle) > Math.floor(from / tickAngle) ? speed : 0;
+}
+
 export function winnerSettle(from: number, target: number) {
   const tau = 2 * Math.PI;
   let distance = (((target - from) % tau) + tau) % tau;

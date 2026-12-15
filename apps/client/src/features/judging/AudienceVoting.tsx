@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import QRCode from 'qrcode';
@@ -360,23 +360,40 @@ function AudienceBallot({
     [recorded, setRecorded] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('');
+  const voterErrorId = useId();
+  const ballotPath = `/public/audience-voting/${encodeURIComponent(state.eventCode)}`;
+  const ballotOpen = state.status === 'open' && !recorded && !state.recorded;
   const suggestions = useNameSuggestions<string>(
-    `/public/audience-voting/${encodeURIComponent(state.eventCode)}/employees`,
+    `${ballotPath}/employees`,
     employeeName,
-    state.status === 'open' && !recorded && !state.recorded && !busy && !selectedEmployee,
+    ballotOpen && !busy && !selectedEmployee,
   );
+  const voter = useQuery({
+    queryKey: ['audience-voter', state.eventCode, selectedEmployee],
+    queryFn: ({ signal }) =>
+      api<{ ok: true }>(`${ballotPath}/check-voter`, {
+        method: 'POST',
+        body: JSON.stringify({ employeeName: selectedEmployee }),
+        signal,
+      }),
+    enabled: ballotOpen && !!selectedEmployee,
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
+  });
+  const voterError = selectedEmployee ? voter.error?.message : undefined;
   const sending = useRef(false);
   const request = useRef<{ employeeName: string; nomination: string; id: string } | null>(null);
   async function submit() {
     const name = selectedEmployee;
-    if (sending.current || !name || !nomination) return;
+    if (sending.current || !name || !nomination || !voter.isSuccess || disconnected) return;
     sending.current = true;
     setBusy(true);
     setError('');
     if (request.current?.employeeName !== name || request.current.nomination !== nomination)
       request.current = { employeeName: name, nomination, id: newRequestId() };
     try {
-      await api(`/public/audience-voting/${encodeURIComponent(state.eventCode)}/vote`, {
+      await api(`${ballotPath}/vote`, {
         method: 'POST',
         body: JSON.stringify({
           employeeName: name,
@@ -421,12 +438,15 @@ function AudienceBallot({
             onChange={(e) => {
               setEmployeeName(e.target.value);
               setSelectedEmployee('');
+              setError('');
             }}
             autoComplete="off"
             placeholder="Type the first letters of your name"
             required
             maxLength={320}
             disabled={busy}
+            aria-invalid={voterError ? true : undefined}
+            aria-describedby={voterError ? voterErrorId : undefined}
           />
         </label>
         {(suggestions.data?.length ?? 0) > 0 && (
@@ -454,6 +474,11 @@ function AudienceBallot({
             suggestions.data?.length === 0 && <p>No matching employee names.</p>
           ))}
       </NameSearch>
+      {voterError && (
+        <p id={voterErrorId} className="audience-ballot-error" role="alert">
+          {voterError}
+        </p>
+      )}
       <fieldset className="audience-photo-choices" disabled={busy}>
         <legend>Nomination</legend>
         {state.nominations.map(({ name, photoUrl }, index) => (
@@ -477,12 +502,16 @@ function AudienceBallot({
           </label>
         ))}
       </fieldset>
-      <Button disabled={busy || disconnected || !selectedEmployee || !nomination}>
+      <Button disabled={busy || disconnected || !voter.isSuccess || !nomination}>
         <Vote size={18} />
         {busy ? 'Submitting…' : 'Submit vote'}
       </Button>
       {disconnected && <p role="status">Connection interrupted. Reconnecting…</p>}
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <p className="audience-ballot-error" role="alert">
+          {error}
+        </p>
+      )}
     </form>
   );
 }

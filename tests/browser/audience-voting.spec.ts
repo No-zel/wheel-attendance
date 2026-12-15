@@ -188,9 +188,11 @@ test('registered attendees vote by employee name from mobile and Best Dancer is 
     await expect(shared.getByLabel('Employee Name', { exact: true })).toHaveValue('');
     await shared.getByLabel('Employee Name', { exact: true }).fill('Audience Guest One');
     await shared.getByRole('button', { name: 'Audience Guest One', exact: true }).click();
-    await shared.getByRole('radio', { name: 'Audience Favorite', exact: true }).check();
-    await shared.getByRole('button', { name: 'Submit vote', exact: true }).click();
     await expect(shared.getByRole('alert')).toContainText('already recorded');
+    await shared.getByRole('radio', { name: 'Audience Favorite', exact: true }).check();
+    await expect(shared.getByRole('button', { name: 'Submit vote', exact: true })).toBeDisabled();
+    await shared.getByLabel('Employee Name', { exact: true }).fill('');
+    await expect(shared.getByRole('alert')).toHaveCount(0);
     await page.goto('/admin/judging');
     await expect(page.getByText('2 votes recorded', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Close audience voting', exact: true }).click();

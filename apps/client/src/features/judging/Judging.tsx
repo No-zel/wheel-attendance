@@ -803,8 +803,10 @@ export function JudgingProjector() {
   const showVoting =
     state?.audience.status === 'open' &&
     (!requestedCode || (!state.audience.display && state.reveal.mode === 'hidden'));
+  const waiting =
+    !state || (!showVoting && !state.audience.display && state.reveal.mode === 'hidden');
   return (
-    <main className="judging-projector">
+    <main className={`judging-projector${waiting ? ' judging-projector--waiting' : ''}`}>
       <div className="judging-projector-top">
         <Button
           variant="ghost"

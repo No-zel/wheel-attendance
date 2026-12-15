@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams } from 'react-router-dom';
 import { Maximize, Monitor, Timer, TreePine, Sparkles, Snowflake, Star } from 'lucide-react';
@@ -622,6 +622,32 @@ function GameControls({
     </>
   );
 }
+function ProjectorBoard({ state }: { state: QuestionGameState & { receivedAt: number } }) {
+  const frame = useRef<HTMLDivElement>(null);
+  const board = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const viewport = frame.current;
+    const content = board.current;
+    if (!viewport || !content) return;
+    const fit = () => {
+      const scale = Math.min(1, viewport.clientHeight / Math.max(1, content.offsetHeight));
+      content.style.setProperty('--question-board-scale', String(scale));
+    };
+    const observer = new ResizeObserver(fit);
+    observer.observe(viewport);
+    observer.observe(content);
+    fit();
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <div className="question-projector-frame" ref={frame}>
+      <div className="question-projector-board" ref={board}>
+        <GameStage state={state} projector />
+      </div>
+    </div>
+  );
+}
+
 export function QuestionGameProjector() {
   const { eventCode = '' } = useParams(),
     state = useGame<QuestionGameState>(
@@ -659,7 +685,7 @@ export function QuestionGameProjector() {
         </p>
       )}
       {error && <p role="alert">{error}</p>}
-      <GameStage state={state.data} projector />
+      <ProjectorBoard state={state.data} />
     </main>
   );
 }

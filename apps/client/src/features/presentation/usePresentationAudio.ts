@@ -1,12 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { RaffleDraw } from '@wheel/shared';
 import { PresentationAudio } from './audio';
-import { wheelMotion } from '../raffle/wheelMotion';
-export function usePresentationAudio(
-  draw: RaffleDraw | null,
-  serverOffset: number,
-  volume: number,
-) {
+export function usePresentationAudio(volume: number) {
   const engine = useRef<PresentationAudio | null>(null),
     [ready, setReady] = useState(false),
     [error, setError] = useState('');
@@ -47,21 +41,6 @@ export function usePresentationAudio(
   const reveal = useCallback(() => {
     engine.current?.reveal();
   }, []);
-  useEffect(() => {
-    if (!ready || draw?.status !== 'spinning') return;
-    let previous = -1;
-    const timer = window.setInterval(() => {
-      if (document.hidden) return;
-      const motion = wheelMotion(draw, Date.now() + serverOffset);
-      if (!motion.spinning) return;
-      const segment = Math.floor(motion.rotation / motion.step);
-      if (previous !== -1 && segment !== previous) engine.current?.tick();
-      previous = segment;
-    }, 30);
-    return () => {
-      window.clearInterval(timer);
-      engine.current?.silence();
-    };
-  }, [draw, ready, serverOffset]);
-  return { ready, error, enable, mute, reveal };
+  const tick = useCallback((speed: number) => engine.current?.tick(speed), []);
+  return { ready, error, enable, mute, reveal, tick: ready ? tick : undefined };
 }

@@ -106,8 +106,14 @@ test('judge QR opens a mobile scorecard and published winners reach the projecto
     await judge.getByRole('button', { name: 'Review scorecard' }).click();
     await judge.getByRole('button', { name: 'Confirm & submit' }).click();
     await expect(judge.getByText('All scorecards submitted.', { exact: false })).toBeVisible();
-    await display.goto(`${new URL(page.url()).origin}/display/judging/${code}`);
+    await display.goto(`${new URL(page.url()).origin}/display/judging`);
     await expect(display.getByRole('heading', { name: 'The judges are scoring' })).toBeVisible();
+    const centered = await display.locator('.judging-projector').evaluate((projector) => {
+      const title = projector.querySelector('header')!.getBoundingClientRect();
+      const waiting = projector.querySelector('.judging-waiting')!.getBoundingClientRect();
+      return Math.abs((title.top + waiting.bottom) / 2 - window.innerHeight / 2);
+    });
+    expect(centered).toBeLessThan(2);
     await expect(display.getByText('Rhythm Collective', { exact: true })).toHaveCount(0);
     await expect(close).toBeEnabled();
     await close.click();

@@ -2,6 +2,56 @@ import { test, expect } from '@playwright/test';
 import { config } from 'dotenv';
 config({ quiet: true });
 
+test('long questions and all choices fit the projector without scrolling', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const question = 'Which of the following answers best explains the question on this screen? '
+    .repeat(8)
+    .slice(0, 500);
+  await page.route('**/api/public/events/*/question-game', (route) =>
+    route.fulfill({
+      json: {
+        version: 1,
+        serverTime: new Date().toISOString(),
+        phase: 'revealed',
+        question,
+        answers: Array.from({ length: 4 }, (_, index) =>
+          `Option ${index + 1}: ${'A detailed explanation of this answer. '.repeat(5)}`.slice(
+            0,
+            180,
+          ),
+        ),
+        correctAnswer: 'D',
+        revealAt: null,
+        choiceReveal: null,
+      },
+    }),
+  );
+  await page.goto('/display/question-game/projector-fit');
+  await expect(page.getByRole('heading', { name: question.trim(), exact: true })).toBeVisible();
+  await expect(page.locator('.question-answer')).toHaveCount(4);
+  for (const [width, height] of [
+    [1024, 576],
+    [844, 390],
+    [390, 600],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await expect
+      .poll(() =>
+        page.locator('.question-projector-board').evaluate((board) => {
+          const content = board.getBoundingClientRect();
+          const frame = board.parentElement!.getBoundingClientRect();
+          return (
+            document.documentElement.scrollHeight <= window.innerHeight &&
+            document.documentElement.scrollWidth <= window.innerWidth &&
+            content.top >= frame.top - 1 &&
+            content.bottom <= frame.bottom + 1
+          );
+        }),
+      )
+      .toBe(true);
+  }
+});
+
 test('question game stages sync to projector, recover after reload and support timed and immediate answers', async ({
   page,
   browser,
@@ -127,7 +177,6 @@ test('question game stages sync to projector, recover after reload and support t
       .poll(() => spotlight.evaluate((element) => getComputedStyle(element).opacity))
       .toBe('1');
     await display.screenshot({ path: '.local/question-game-answer-reveal.png', fullPage: true });
-    await page.getByRole('button', { name: 'Close answer reveal', exact: true }).click();
     await expect(spotlight).toHaveCount(0);
     await expect(display.locator('.question-answer')).toHaveCount(1);
     await expect(display.locator('.question-answer')).toContainText('Venus');

@@ -11,6 +11,7 @@ export function RaffleStage({
   reducedMotion,
   namePicker = false,
   onSettled,
+  onTick,
 }: {
   draw: RaffleDraw | null;
   waiting: RaffleState['waiting'];
@@ -19,6 +20,7 @@ export function RaffleStage({
   reducedMotion: boolean;
   namePicker?: boolean;
   onSettled: (drawId: string) => void;
+  onTick?: (speed: number) => void;
 }) {
   const stage = useRef<HTMLElement>(null),
     camera = useRef<HTMLDivElement>(null),
@@ -64,6 +66,7 @@ export function RaffleStage({
             namePicker={namePicker}
             draw={phase === 'waiting' ? null : draw}
             onSettled={onSettled}
+            onTick={onTick}
             serverOffset={serverOffset}
             poolSize={count ?? 0}
             names={waiting?.wheelNames}

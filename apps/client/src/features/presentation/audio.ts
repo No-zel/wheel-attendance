@@ -1,3 +1,5 @@
+import { pendingWheelSpeed } from '../raffle/wheelMotion';
+
 // All sounds are synthesized locally. Creating/resuming a context requires a gesture.
 export class PresentationAudio {
   private context: AudioContext | null = null;
@@ -51,10 +53,13 @@ export class PresentationAudio {
     oscillator.start(start);
     oscillator.stop(start + duration + 0.02);
   }
-  tick() {
-    if (!this.context || this.context.currentTime - this.lastTick < 0.06) return;
-    this.lastTick = this.context.currentTime;
-    this.tone(1700, this.context.currentTime, 0.025, 0.045, 'triangle');
+  tick(speed: number) {
+    if (this.context?.state !== 'running' || document.hidden) return;
+    const time = this.context.currentTime;
+    if (time - this.lastTick < 0.06) return;
+    this.lastTick = time;
+    const pace = Math.min(1, speed / pendingWheelSpeed);
+    this.tone(650 + 1050 * pace, time, 0.04 - 0.015 * pace, 0.02 + 0.025 * pace, 'triangle');
   }
   reveal() {
     if (!this.context) return;

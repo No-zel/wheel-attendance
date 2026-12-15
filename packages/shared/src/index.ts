@@ -154,6 +154,9 @@ const manualRegistrationSchema = z.strictObject({
     .max(100)
     .transform((value) => value.normalize('NFC').replace(/\s+/gu, ' ')),
 });
+export const registrationPhotoMaxMB = 10;
+export const registrationPhotoMaxBytes = registrationPhotoMaxMB * 1024 * 1024;
+
 export const registrationInputSchema = z.union([
   z.strictObject({ requestId: z.uuid(), rosterId: z.uuid() }),
   manualRegistrationSchema,

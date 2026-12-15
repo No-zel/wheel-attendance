@@ -11,6 +11,6 @@ export async function sanitizeImage(buffer: Buffer) {
       .png()
       .toBuffer();
   } catch {
-    throw new HttpError(400, 'Choose a valid PNG or JPEG, no larger than 2 MB and 16 megapixels.');
+    throw new HttpError(400, 'Choose a valid PNG or JPEG of up to 16 megapixels.');
   }
 }

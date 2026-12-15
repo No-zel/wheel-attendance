@@ -5,11 +5,12 @@ import supertest from 'supertest';
 import sharp from 'sharp';
 import type { AddressInfo } from 'node:net';
 import { io as connect } from 'socket.io-client';
-import { attendanceJoinedSchema } from '@wheel/shared';
+import { attendanceJoinedSchema, registrationPhotoMaxBytes } from '@wheel/shared';
 import { createDb, migrationConfig } from '../src/database/db.js';
 import { readEnv } from '../src/config/env.js';
 import { createApplication } from '../src/app.js';
 import { seedDevelopment } from '../src/database/seeds/development.js';
+import { registerAttendance } from '../src/modules/attendance/registration.js';
 
 const url = process.env.TEST_DATABASE_URL;
 if (!url || !new URL(url).pathname.endsWith('_test') || url === process.env.DATABASE_URL)
@@ -107,15 +108,32 @@ test('self-registration validates required photo, image content, size, fields an
   const beforeCount = Number((await db('participants').count('* as count').first())!.count);
   await register(guest, 'Missing photo', randomUUID(), null).expect(400);
   await register(guest, 'Invalid photo', randomUUID(), Buffer.from('<svg>bad</svg>')).expect(400);
-  await register(guest, 'Oversized photo', randomUUID(), Buffer.alloc(2 * 1024 * 1024 + 1)).expect(
-    400,
-  );
+  await register(
+    guest,
+    'Oversized photo',
+    randomUUID(),
+    Buffer.alloc(registrationPhotoMaxBytes + 1),
+  ).expect(400, { error: 'Upload one photo of at most 10 MB.' });
   await register(guest, '').expect(400);
   await guest.agent
     .post('/api/public/attendance/christmas-2026/register')
     .field('name', 'No CSRF')
     .expect(403);
   assert.equal(Number((await db('participants').count('* as count').first())!.count), beforeCount);
+});
+test('registration accepts photos above the previous 2 MB limit and still resizes them', async () => {
+  const width = 2048;
+  const height = 1600;
+  const largePhoto = await sharp(Buffer.alloc(width * height * 3), {
+    raw: { width, height, channels: 3 },
+  })
+    .png({ compressionLevel: 0 })
+    .toBuffer();
+  assert.ok(largePhoto.length > 2 * 1024 * 1024 && largePhoto.length <= registrationPhotoMaxBytes);
+  const requestId = randomUUID();
+  await register(guest, 'Large Upload Guest', requestId, largePhoto).expect(201);
+  const record = await db('attendance').where('registration_request_id', requestId).first();
+  assert.equal((await sharp(record.photo_data).metadata()).width, 512);
 });
 test('self-registration creates attendance and a sanitized private event photo atomically; retries are idempotent', async () => {
   const requestId = randomUUID(),
@@ -175,8 +193,14 @@ test('admin registration records attendance directly; registration staff cannot 
   assert.equal(record.photo_data, null);
 });
 test('photos and attendance directory are private; public and projector payloads omit photos', async () => {
-  const record = await db('attendance').whereNotNull('photo_data').first(),
-    path = `/api/attendance/${eventId}/${record.participant_id}/photo`;
+  const listing = await admin.agent
+    .get(`/api/attendance/${eventId}/entries?search=María`)
+    .expect(200);
+  assert.equal(listing.body.total, 1);
+  const { id, photoUrl, photo_data } = listing.body.items[0];
+  const path = `/api/attendance/${eventId}/${id}/photo`;
+  assert.equal(photoUrl, path);
+  assert.equal(photo_data, undefined);
   await guest.agent.get(path).expect(401);
   await staff.agent
     .get(path)
@@ -184,12 +208,6 @@ test('photos and attendance directory are private; public and projector payloads
     .expect(200);
   await admin.agent.get(path).expect(200);
   await guest.agent.get(`/api/attendance/${eventId}/entries`).expect(401);
-  const listing = await admin.agent
-    .get(`/api/attendance/${eventId}/entries?search=María`)
-    .expect(200);
-  assert.equal(listing.body.total, 1);
-  assert.equal(listing.body.items[0].photoUrl, path);
-  assert.equal(listing.body.items[0].photo_data, undefined);
   const state = await guest.agent.get('/api/public/events/christmas-2026/raffle').expect(200);
   assert.ok(!JSON.stringify(state.body).includes('photo'));
   assert.ok(!JSON.stringify(state.body).includes('registration_request_id'));
@@ -247,6 +265,10 @@ test('roster search finds employees without IDs and registration links the selec
     ],
   );
   const [operations, people] = matches.body;
+  const [{ id: incompleteId }] = await db('participants')
+    .insert({ first_name: 'Incomplete', last_name: 'Entry' })
+    .returning('id');
+  await db('event_participants').insert({ event_id: eventId, participant_id: incompleteId });
   const requestId = randomUUID();
   const submit = (id: string, retryId = requestId) =>
     guest.agent
@@ -255,6 +277,20 @@ test('roster search finds employees without IDs and registration links the selec
       .field('requestId', retryId)
       .field('rosterId', id)
       .attach('photo', photo, { filename: 'selfie.jpg', contentType: 'image/jpeg' });
+  await assert.rejects(
+    registerAttendance(
+      db,
+      eventId,
+      { requestId: randomUUID(), rosterId: incompleteId },
+      photo,
+      null,
+    ),
+    { status: 400 },
+  );
+  assert.equal(
+    await db('attendance').where({ event_id: eventId, participant_id: incompleteId }).first(),
+    undefined,
+  );
   await submit(randomUUID(), randomUUID()).expect(409);
   await submit(people.id).expect(201);
   await submit(people.id).expect(200);

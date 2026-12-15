@@ -49,6 +49,15 @@ export function publicAudienceVotingRoutes(service: Service) {
       ),
     );
   });
+  router.post(
+    '/:code/check-voter',
+    rateLimit({ windowMs: 60000, limit: 120 }),
+    async (req, res) => {
+      const { employeeName } = audienceVoteSchema.pick({ employeeName: true }).parse(req.body);
+      await service.checkVoter(codeSchema.parse(req.params.code), employeeName);
+      res.json({ ok: true });
+    },
+  );
   router.get('/:code/nominees/:ordinal/photo', async (req, res) => {
     const ordinal = z
       .string()

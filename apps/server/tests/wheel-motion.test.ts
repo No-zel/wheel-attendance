@@ -14,6 +14,7 @@ import {
   pendingWheelSpeed,
   wheelSettleMs,
   wheelStartMs,
+  wheelTickSpeed,
 } from '../../client/src/features/raffle/wheelMotion.js';
 
 const draw: RaffleDraw = {
@@ -112,6 +113,22 @@ test('winner braking matches the running speed and only decelerates', () => {
     assert.ok(to - settleRotation(from, to, 0.8) < 0.1);
     assert.equal(settleRotation(from, to, 1), to);
   }
+});
+
+test('wheel clicks spread out during braking and go quiet as the wheel comes to rest', () => {
+  const from = 0;
+  const to = winnerSettle(from, 0);
+  const ticks: number[] = [];
+  for (let ms = 16; ms <= wheelSettleMs; ms += 16) {
+    const previous = settleRotation(from, to, (ms - 16) / wheelSettleMs);
+    const rotation = settleRotation(from, to, ms / wheelSettleMs);
+    if (wheelTickSpeed(previous, rotation, 16)) ticks.push(ms);
+  }
+  assert.ok(ticks.filter((ms) => ms <= 500).length > ticks.filter((ms) => ms > 1000).length);
+  assert.ok(ticks.some((ms) => ms > 1000));
+  assert.ok(ticks.every((ms) => ms < 2000));
+  assert.equal(wheelTickSpeed(to, to, 16), 0);
+  assert.equal(wheelTickSpeed(0, to, 2500), 0);
 });
 
 test('spin durations default to five seconds and validate whole seconds including braking', () => {

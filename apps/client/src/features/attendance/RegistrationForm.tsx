@@ -1,12 +1,17 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Camera, CheckCircle2, Upload, X } from 'lucide-react';
+import { CheckCircle2, X } from 'lucide-react';
 import type { AttendanceResult, Department, RegistrationRosterMatch } from '@wheel/shared';
-import { registrationInputSchema } from '@wheel/shared';
+import {
+  registrationInputSchema,
+  registrationPhotoMaxBytes,
+  registrationPhotoMaxMB,
+} from '@wheel/shared';
 import { api } from '../../services/api';
 import { newRequestId } from '../../lib/requestId';
 import { Button } from '../../components/ui/button';
 import { NameSearch, useNameSuggestions } from '../../components/NameSearch';
+import { RegistrationPhotoButtons } from './RegistrationPhotoButtons';
 
 export function RegistrationForm({
   eventCode,
@@ -19,8 +24,6 @@ export function RegistrationForm({
 }) {
   const self = !eventId,
     listId = useId(),
-    upload = useRef<HTMLInputElement>(null),
-    camera = useRef<HTMLInputElement>(null),
     requestId = useRef(newRequestId());
   const [name, setName] = useState(''),
     [department, setDepartment] = useState(''),
@@ -56,11 +59,10 @@ export function RegistrationForm({
     requestId.current = newRequestId();
     setError('');
   }
-  function selectPhoto(file?: File) {
+  function selectPhoto(file: File) {
     changed();
-    if (!file) return;
-    if (file.size > 2 * 1024 * 1024 || !['image/jpeg', 'image/png'].includes(file.type)) {
-      setError('Choose a JPEG or PNG photo up to 2 MB.');
+    if (file.size > registrationPhotoMaxBytes || !['image/jpeg', 'image/png'].includes(file.type)) {
+      setError(`Choose a JPEG or PNG photo up to ${registrationPhotoMaxMB} MB.`);
       return;
     }
     setPreview('');
@@ -68,6 +70,10 @@ export function RegistrationForm({
   }
   async function register(e: React.SubmitEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (rosterEntry && !department.trim()) {
+      setError('Ask the event team to add your department to the roster before registering.');
+      return;
+    }
     if (self && !photo) {
       setError('Take a selfie or choose a photo to register.');
       return;
@@ -138,7 +144,12 @@ export function RegistrationForm({
         void register(e);
       }}
     >
-      {self && <h2>Register your attendance.</h2>}
+      {self && (
+        <>
+          <h2>Register your attendance.</h2>
+          <p>Name, department, and a photo are required.</p>
+        </>
+      )}
       <fieldset disabled={pending}>
         {self ? (
           <NameSearch>
@@ -219,40 +230,11 @@ export function RegistrationForm({
                 : 'Add a photo if available.'}
             </p>
           )}
-          <div className="inline-actions wrap">
-            <Button type="button" variant="outline" onClick={() => camera.current?.click()}>
-              <Camera size={16} />
-              Take a selfie
-            </Button>
-            <Button type="button" variant="outline" onClick={() => upload.current?.click()}>
-              <Upload size={16} />
-              Choose photo
-            </Button>
-          </div>
-          <input
-            ref={camera}
-            type="file"
-            accept="image/jpeg,image/png"
-            capture="user"
-            aria-label="Take a selfie"
-            className="registration-file-input"
-            onChange={(e) => {
-              selectPhoto(e.target.files?.[0]);
-              e.target.value = '';
-            }}
-          />
-          <input
-            ref={upload}
-            type="file"
-            accept="image/jpeg,image/png"
-            aria-label="Choose registration photo"
-            className="registration-file-input"
-            onChange={(e) => {
-              selectPhoto(e.target.files?.[0]);
-              e.target.value = '';
-            }}
-          />
-          <small>JPEG or PNG, up to 2 MB. Photos are visible only to the event team.</small>
+          <RegistrationPhotoButtons onPhoto={selectPhoto} onError={setError} />
+          <small>
+            JPEG or PNG, up to {registrationPhotoMaxMB} MB. Photos are visible only to the event
+            team.
+          </small>
         </div>
         {error && (
           <p role="alert" className={self ? 'public-error' : 'form-error'}>

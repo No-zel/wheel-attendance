@@ -374,6 +374,19 @@
   background: radial-gradient(ellipse at top, #432855, #150c21 65%);
   color: #f7f1fb;
 }
+.judging-projector.judging-projector--waiting {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: clamp(16px, 4dvh, 36px);
+  padding-block: clamp(56px, 8dvh, 80px);
+  text-align: center;
+}
+.judging-projector--waiting > .feedback {
+  justify-content: center;
+  padding: 0;
+  color: #c9b8d6;
+}
 .judging-projector-top {
   position: absolute;
   top: 16px;
@@ -420,10 +433,10 @@
 }
 .judging-waiting {
   text-align: center;
-  padding: 80px 0;
   color: #c9b8d6;
 }
 .judging-waiting svg {
+  margin: 0 auto 12px;
   color: #c59e55;
 }
 .judging-waiting h2 {

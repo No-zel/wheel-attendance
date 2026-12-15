@@ -649,13 +649,15 @@
 .question-projector {
   display: flex;
   flex-direction: column;
-  min-height: 100dvh;
+  height: 100dvh;
+  overflow: clip;
   background: #102f2d;
   color: #fff6e5;
-  padding: 28px 4vw;
+  padding: clamp(12px, 3dvh, 28px) 4vw;
 }
 .question-projector > header {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: space-between;
   gap: 20px;
@@ -702,13 +704,20 @@
   background: #ffffff0a;
   border-color: #ffffff40;
 }
-.question-projector .question-stage {
+.question-projector-frame {
   flex: 1;
+  min-height: 0;
   display: flex;
-  flex-direction: column;
-  justify-content: center;
+  align-items: center;
+  overflow: clip;
+}
+.question-projector-board {
+  width: 100%;
+  transform: scale(var(--question-board-scale, 1));
+}
+.question-projector .question-stage {
   background: transparent;
-  padding: 32px 0;
+  padding: clamp(8px, 2dvh, 24px) 0;
 }
 .question-projector .question-stage[data-phase='idle'] .question-stage-footer {
   display: none;
@@ -717,29 +726,30 @@
   display: none;
 }
 .question-projector .question-stage-title {
-  padding: 3vh 0;
+  padding: clamp(6px, 1.8dvh, 20px) 0;
 }
 .question-projector .question-stage-title h1 {
   font-size: clamp(28px, 3.7vw, 64px);
   max-width: 1400px;
 }
 .question-projector .question-stage:not([data-phase='idle']) .question-stage-title h1 {
-  font-size: clamp(36px, 4.8vw, 88px);
+  font-size: clamp(26px, min(4.8vw, 8dvh), 88px);
+  margin-block: clamp(8px, 2dvh, 18px);
 }
 .question-projector .question-stage-title p {
   font-size: clamp(18px, 2vw, 28px);
 }
 .question-projector .question-answer {
-  padding: clamp(18px, 2.3vw, 38px);
-  gap: 24px;
+  padding: clamp(12px, min(2.3vw, 3dvh), 32px);
+  gap: clamp(10px, 2vw, 24px);
 }
 .question-projector .question-answer b {
-  width: clamp(50px, 5vw, 80px);
-  height: clamp(50px, 5vw, 80px);
-  font-size: clamp(30px, 3vw, 48px);
+  width: clamp(36px, min(5vw, 9dvh), 80px);
+  height: clamp(36px, min(5vw, 9dvh), 80px);
+  font-size: clamp(22px, min(3vw, 5dvh), 48px);
 }
 .question-projector .question-answer > span {
-  font-size: clamp(20px, 2.2vw, 36px);
+  font-size: clamp(16px, min(2.2vw, 4.5dvh), 36px);
 }
 .question-projector .question-holly {
   width: clamp(40px, 4vw, 64px);
@@ -749,7 +759,11 @@
 }
 .question-projector .question-stage-footer {
   font-size: clamp(20px, 2vw, 30px);
-  padding-top: 3vh;
+  padding-top: clamp(8px, 2dvh, 24px);
+  min-height: 0;
+}
+.question-projector .question-stage-footer:empty {
+  display: none;
 }
 .question-projector .question-countdown strong {
   font-size: clamp(50px, 5vw, 90px);

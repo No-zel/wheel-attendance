@@ -1,9 +1,14 @@
-import { Router } from 'express';
+import { Router, type RequestHandler } from 'express';
 import type { Knex } from 'knex';
 import { z } from 'zod';
 import rateLimit from 'express-rate-limit';
 import multer from 'multer';
-import { registrationInputSchema, registrationRosterSearchSchema } from '@wheel/shared';
+import {
+  registrationInputSchema,
+  registrationPhotoMaxBytes,
+  registrationPhotoMaxMB,
+  registrationRosterSearchSchema,
+} from '@wheel/shared';
 import { requireRoles } from '../../middleware/security.js';
 import { HttpError } from '../../middleware/errors.js';
 import { audit } from '../../utils/audit.js';
@@ -15,8 +20,22 @@ import { registerAttendance } from './registration.js';
 import { attendanceRepository } from './repository.js';
 const registrationUpload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 2 * 1024 * 1024, files: 1, fields: 3, parts: 4, fieldSize: 1024 },
-});
+  limits: {
+    fileSize: registrationPhotoMaxBytes,
+    files: 1,
+    fields: 3,
+    parts: 4,
+    fieldSize: 1024,
+  },
+}).single('photo');
+const uploadRegistrationPhoto: RequestHandler = (req, res, next) => {
+  registrationUpload(req, res, (error: unknown) => {
+    if (error instanceof multer.MulterError) {
+      return next(new HttpError(400, `Upload one photo of at most ${registrationPhotoMaxMB} MB.`));
+    }
+    next(error);
+  });
+};
 const tokenSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 const publicSchema = z.union([
   z.object({ token: tokenSchema }),
@@ -56,7 +75,7 @@ export function publicAttendanceRoutes(db: Knex, notify: Notify) {
         error: 'Too many registration attempts. Please wait a minute or see the event team.',
       },
     }),
-    registrationUpload.single('photo'),
+    uploadRegistrationPhoto,
     async (req, res) => {
       const code = z.string().min(1).max(80).parse(req.params.code),
         event = await eventRepository(db).byCode(code);
@@ -136,7 +155,7 @@ export function attendanceRoutes(db: Knex, notify: Notify) {
   router.post(
     '/:eventId/register',
     requireRoles('admin'),
-    registrationUpload.single('photo'),
+    uploadRegistrationPhoto,
     async (req, res) => {
       const eventId = z.uuid().parse(req.params.eventId),
         result = await registerAttendance(

@@ -182,7 +182,14 @@ test('one immutable vote per event participant survives concurrent retries and s
     nomination: 0,
     requestId: randomUUID(),
   };
+  const checkVoter = () =>
+    visitor
+      .post(`/api/public/audience-voting/${code}/check-voter`)
+      .set('X-CSRF-Token', csrf)
+      .send({ employeeName: vote.employeeName });
+  await checkVoter().expect(200, { ok: true });
   await Promise.all(Array.from({ length: 8 }, () => service.vote(code, vote)));
+  await checkVoter().expect(409, { error: 'A vote is already recorded for this name.' });
   assert.equal((await judging.state(eventId))!.audience.totalVotes, 1);
   await assert.rejects(service.vote(code, { ...vote, nomination: 1 }), /another vote/);
   await assert.rejects(

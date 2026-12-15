@@ -30,7 +30,7 @@ function PresentationScreen({ code, namePicker = false }: { code: string; namePi
     phase = presentationPhase(wheel.presented),
     offset = state.data?.serverOffset ?? 0,
     reduced = systemMotion || settings.reduceMotion;
-  const sound = usePresentationAudio(wheel.presented, offset, settings.volume),
+  const sound = usePresentationAudio(settings.volume),
     [setup, setSetup] = useState(
       () => new URLSearchParams(window.location.search).get('setup') === '1',
     ),
@@ -150,6 +150,7 @@ function PresentationScreen({ code, namePicker = false }: { code: string; namePi
               <RaffleStage
                 draw={draw}
                 onSettled={wheel.onSettled}
+                onTick={sound.tick}
                 waiting={state.data?.waiting}
                 phase={phase}
                 serverOffset={offset}
