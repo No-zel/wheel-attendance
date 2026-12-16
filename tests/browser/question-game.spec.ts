@@ -103,13 +103,22 @@ test('question game stages sync to projector, recover after reload and support t
     await page.getByRole('button', { name: 'Add to presets', exact: true }).click();
     const presets = page.getByRole('region', { name: 'Question presets', exact: true });
     await expect(presets.locator('.question-preset-card')).toHaveCount(1);
-    await page.getByRole('button', { name: 'New question', exact: true }).click();
-    await page.getByLabel('Question', { exact: true }).fill('How many sides does a triangle have?');
-    for (const [i, answer] of ['Two', 'Three', 'Four', 'Five'].entries()) {
-      await page.getByLabel(`Answer ${'ABCD'[i]}`, { exact: true }).fill(answer);
-    }
-    await page.getByRole('combobox', { name: 'Correct answer', exact: true }).selectOption('B');
-    await page.getByRole('button', { name: 'Add to presets', exact: true }).click();
+    await presets.getByRole('button', { name: 'Import CSV', exact: true }).click();
+    const importer = page.getByRole('dialog', { name: 'Import question CSV' });
+    await importer.getByLabel('Question CSV file').setInputFiles({
+      name: 'questions.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from(
+        'question,a,b,c,d,correct_answer\r\nHow many sides does a triangle have?,Two,Three,Four,Five,B\r\n',
+      ),
+    });
+    await importer.getByRole('button', { name: 'Preview CSV' }).click();
+    await expect(importer.getByRole('list', { name: 'Question CSV preview' })).toContainText(
+      'How many sides does a triangle have?',
+    );
+    await expect(presets.locator('.question-preset-card')).toHaveCount(1);
+    await importer.getByRole('button', { name: 'Import 1 question', exact: true }).click();
+    await expect(importer).toHaveCount(0);
     await expect(presets.locator('.question-preset-card')).toHaveCount(2);
     await page.reload();
     await expect(presets.locator('.question-preset-card')).toHaveCount(2);

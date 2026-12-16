@@ -1,4 +1,4 @@
-import { Gift, Sparkles, UsersRound } from 'lucide-react';
+import { Gift, Sparkles } from 'lucide-react';
 import { useLayoutEffect, useRef } from 'react';
 import type { RaffleDraw, RaffleState } from '@wheel/shared';
 import { WheelCanvas } from '../raffle/WheelCanvas';
@@ -87,17 +87,15 @@ export function RaffleStage({
           {image ? (
             <img src={image} alt="Current prize" />
           ) : (
-            <span className="projector-prize-icon">
-              {namePicker ? (
-                <UsersRound size={30} strokeWidth={1.1} />
-              ) : (
-                <Gift size={30} strokeWidth={1.1} />
-              )}
+            <span className="projector-prize-icon" aria-hidden="true">
+              <Gift size={30} strokeWidth={1.1} />
             </span>
           )}
           <div>
-            <p>
-              {phase === 'waiting' ? 'UP NEXT' : (prize?.category ?? 'A LITTLE CHRISTMAS LUCK')}
+            <p className={namePicker ? 'projector-picker-prize-label' : undefined}>
+              {phase === 'waiting' && !namePicker
+                ? 'UP NEXT'
+                : (prize?.category ?? 'A LITTLE CHRISTMAS LUCK')}
             </p>
             <h2>{prize?.name ?? 'A wonderful surprise awaits'}</h2>
           </div>

@@ -373,6 +373,9 @@
   text-transform: uppercase;
   margin-bottom: 7px;
 }
+.projector-prize .projector-picker-prize-label {
+  text-transform: none;
+}
 .projector-prize h2 {
   font-family: 'Playfair Display', serif;
   font-size: clamp(24px, 2.4vw, 58px);

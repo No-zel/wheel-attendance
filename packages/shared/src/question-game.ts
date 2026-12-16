@@ -13,9 +13,16 @@ export const questionSchema = z.object({
 });
 export type GameQuestion = z.infer<typeof questionSchema>;
 const base = z.object({ requestId: z.uuid(), version: z.number().int().nonnegative() });
+export const questionPresetLimit = 100;
+export const questionCsvHeaders = ['question', 'a', 'b', 'c', 'd', 'correct_answer'] as const;
+export const questionPresetImportSchema = base.extend({
+  type: z.literal('import'),
+  questions: z.array(questionSchema).min(1).max(questionPresetLimit),
+});
 export const questionPresetCommandSchema = z.discriminatedUnion('type', [
   base.extend({ type: z.literal('save'), id: z.uuid(), content: questionSchema }),
   base.extend({ type: z.literal('remove'), id: z.uuid() }),
+  questionPresetImportSchema,
 ]);
 export type QuestionPresetCommand = z.infer<typeof questionPresetCommandSchema>;
 export interface QuestionPreset {

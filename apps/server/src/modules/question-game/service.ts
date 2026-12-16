@@ -5,6 +5,7 @@ import {
   questionGameCommandSchema,
   answerLetters,
   questionPresetCommandSchema,
+  questionPresetLimit,
   type QuestionPresetCommand,
   type QuestionGameCommand,
   type QuestionGameAdminState,
@@ -172,19 +173,29 @@ export function questionGameService(db: Knex) {
           409,
           'Question presets changed. Load the latest preset before saving your edits.',
         );
-      const preset = await repo.preset(input.id);
+      const preset = input.type === 'import' ? undefined : await repo.preset(input.id);
       if (preset && preset.event_id !== eventId)
         throw new HttpError(404, 'Question preset not found.');
-      if (input.type === 'save') {
-        if (preset) await repo.updatePreset(eventId, input.id, input.content);
-        else {
-          if ((await repo.presets(eventId)).length >= 100)
-            throw new HttpError(409, 'You can save up to 100 question presets per event.');
-          await repo.addPreset({ id: input.id, event_id: eventId, content: input.content });
-        }
-      } else {
+      if (input.type === 'remove') {
         if (!preset) throw new HttpError(404, 'Question preset not found.');
         await repo.removePreset(eventId, input.id);
+      } else if (input.type === 'save' && preset) {
+        await repo.updatePreset(eventId, input.id, input.content);
+      } else {
+        const questions = input.type === 'import' ? input.questions : [input.content];
+        const available = questionPresetLimit - (await repo.presets(eventId)).length;
+        if (questions.length > available)
+          throw new HttpError(
+            409,
+            input.type === 'import'
+              ? `Only ${available} preset slots are available for this event.`
+              : `You can save up to ${questionPresetLimit} question presets per event.`,
+          );
+        // Rows share a creation timestamp, so assign IDs in the same order the list uses.
+        const ids = input.type === 'import' ? questions.map(() => randomUUID()).sort() : [input.id];
+        await repo.addPresets(
+          questions.map((content, index) => ({ id: ids[index]!, event_id: eventId, content })),
+        );
       }
       await repo.addPresetAction({
         request_id: input.requestId,
@@ -198,8 +209,9 @@ export function questionGameService(db: Knex) {
         actor,
         eventId,
         'question-game.preset-' + input.type,
-        'question-preset',
-        input.id,
+        input.type === 'import' ? 'event' : 'question-preset',
+        input.type === 'import' ? eventId : input.id,
+        input.type === 'import' ? { count: input.questions.length } : undefined,
       );
     });
     return state(eventId);

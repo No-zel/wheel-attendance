@@ -12,6 +12,11 @@ import { newRequestId } from '../../lib/requestId';
 import { Button } from '../../components/ui/button';
 import { NameSearch, useNameSuggestions } from '../../components/NameSearch';
 import { RegistrationPhotoButtons } from './RegistrationPhotoButtons';
+import {
+  readRegistrationDraft,
+  saveRegistrationDraft,
+  type RegistrationDraft,
+} from './registrationDraft';
 
 export function RegistrationForm({
   eventCode,
@@ -25,9 +30,10 @@ export function RegistrationForm({
   const self = !eventId,
     listId = useId(),
     requestId = useRef(newRequestId());
-  const [name, setName] = useState(''),
-    [department, setDepartment] = useState(''),
-    [rosterEntry, setRosterEntry] = useState<RegistrationRosterMatch | null>(null),
+  const draftCode = self ? eventCode : undefined;
+  const [{ name, department, rosterId }, setDraft] = useState(() =>
+      readRegistrationDraft(draftCode),
+    ),
     [photo, setPhoto] = useState<File | null>(null),
     [preview, setPreview] = useState(''),
     [pending, setPending] = useState(false),
@@ -36,7 +42,7 @@ export function RegistrationForm({
   const suggestions = useNameSuggestions<RegistrationRosterMatch>(
     `/public/attendance/${encodeURIComponent(eventCode ?? '')}/roster`,
     name,
-    self && !!eventCode && !rosterEntry && !pending && !result,
+    self && !!eventCode && !rosterId && !pending && !result,
   );
   const departments = useQuery({
     queryKey: ['registration-departments', eventCode ?? eventId],
@@ -59,6 +65,11 @@ export function RegistrationForm({
     requestId.current = newRequestId();
     setError('');
   }
+  function updateDraft(draft: RegistrationDraft) {
+    setDraft(draft);
+    saveRegistrationDraft(draftCode, draft);
+    changed();
+  }
   function selectPhoto(file: File) {
     changed();
     if (file.size > registrationPhotoMaxBytes || !['image/jpeg', 'image/png'].includes(file.type)) {
@@ -70,7 +81,7 @@ export function RegistrationForm({
   }
   async function register(e: React.SubmitEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (rosterEntry && !department.trim()) {
+    if (rosterId && !department.trim()) {
       setError('Ask the event team to add your department to the roster before registering.');
       return;
     }
@@ -79,8 +90,8 @@ export function RegistrationForm({
       return;
     }
     const parsed = registrationInputSchema.safeParse(
-      rosterEntry
-        ? { requestId: requestId.current, rosterId: rosterEntry.id }
+      rosterId
+        ? { requestId: requestId.current, rosterId }
         : { requestId: requestId.current, name, department },
     );
     if (!parsed.success) {
@@ -97,7 +108,8 @@ export function RegistrationForm({
         self ? `/public/attendance/${eventCode}/register` : `/attendance/${eventId}/register`,
         { method: 'POST', body: data },
       );
-      if ('name' in parsed.data) setName(parsed.data.name);
+      saveRegistrationDraft(draftCode);
+      if ('name' in parsed.data) setDraft({ name: parsed.data.name, department, rosterId: null });
       setResult(response);
       await onSuccess?.();
     } catch (e) {
@@ -124,14 +136,13 @@ export function RegistrationForm({
         name="name"
         autoComplete={self ? 'off' : 'name'}
         value={name}
-        onChange={(e) => {
-          if (rosterEntry) {
-            setRosterEntry(null);
-            setDepartment('');
-          }
-          setName(e.target.value);
-          changed();
-        }}
+        onChange={(e) =>
+          updateDraft({
+            name: e.target.value,
+            department: rosterId ? '' : department,
+            rosterId: null,
+          })
+        }
         required
         maxLength={200}
       />
@@ -160,12 +171,13 @@ export function RegistrationForm({
                   <li key={entry.id}>
                     <button
                       type="button"
-                      onClick={() => {
-                        setRosterEntry(entry);
-                        setName(entry.name);
-                        setDepartment(entry.department ?? '');
-                        changed();
-                      }}
+                      onClick={() =>
+                        updateDraft({
+                          name: entry.name,
+                          department: entry.department ?? '',
+                          rosterId: entry.id,
+                        })
+                      }
                     >
                       {entry.name}
                       {entry.department && <small>{entry.department}</small>}
@@ -182,18 +194,13 @@ export function RegistrationForm({
           Department
           <input
             name="department"
-            list={rosterEntry ? undefined : listId}
+            list={rosterId ? undefined : listId}
             autoComplete="organization"
             value={department}
-            onChange={(e) => {
-              setDepartment(e.target.value);
-              changed();
-            }}
-            required={!rosterEntry}
-            readOnly={!!rosterEntry}
-            placeholder={
-              rosterEntry && !rosterEntry.department ? 'No department on roster' : undefined
-            }
+            onChange={(e) => updateDraft({ name, department: e.target.value, rosterId })}
+            required={!rosterId}
+            readOnly={!!rosterId}
+            placeholder={rosterId && !department ? 'No department on roster' : undefined}
             maxLength={100}
           />
         </label>

@@ -25,6 +25,7 @@ const navigation = [
   ['Overview', '/admin', LayoutDashboard],
   ['Events', '/admin/events', CalendarDays],
   ['Attendance', '/admin/attendance', ClipboardCheck],
+  ['Christmas Welcome', '/admin/welcome', Sparkles],
   ['Wheel Picker', '/admin/wheel', Disc3],
   ['Name Picker', '/admin/name-picker', UsersRound],
   ['Question Game', '/admin/question-game', CircleHelp],

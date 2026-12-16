@@ -178,6 +178,16 @@ export interface RegistrationRosterMatch {
 }
 export const attendanceJoinedSchema = z.object({ id: z.uuid() }).strict();
 export type AttendanceJoined = z.infer<typeof attendanceJoinedSchema>;
+export interface WelcomeRegistration {
+  id: string;
+  name: string;
+  photoUrl: string | null;
+}
+export interface WelcomeFeed {
+  eventName: string;
+  cursor: string;
+  registrations: WelcomeRegistration[];
+}
 export interface AttendanceEntry {
   id: string;
   attendanceId: string;

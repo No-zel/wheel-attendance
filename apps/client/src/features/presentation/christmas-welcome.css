@@ -1,0 +1,90 @@
+.welcome-settings {
+  padding: 24px;
+}
+.welcome-settings h2 {
+  margin-block: 20px 6px;
+  font-size: 20px;
+}
+.welcome-projector {
+  position: relative;
+  isolation: isolate;
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  overflow: clip;
+  padding: max(60px, 7dvh) max(24px, 7vw);
+  background: radial-gradient(ellipse at 50% 12%, #6e2737, #321324 60%, #180e18);
+  color: #fff4db;
+  text-align: center;
+}
+.welcome-stage {
+  position: relative;
+  width: min(100%, 1300px);
+}
+.welcome-stage .feedback {
+  justify-content: center;
+  color: #eed19b;
+}
+.welcome-idle,
+.welcome-greeting {
+  display: grid;
+  justify-items: center;
+  gap: clamp(12px, 2dvh, 30px);
+}
+.welcome-idle > svg,
+.welcome-greeting > svg {
+  width: clamp(46px, 9dvh, 86px);
+  height: auto;
+  stroke-width: 1.4;
+  color: #e6bc72;
+}
+.welcome-idle p {
+  color: #f2d49a;
+  font-size: clamp(20px, 3vw, 48px);
+}
+.welcome-stage h1 {
+  font-family: 'Playfair Display', serif;
+  font-size: clamp(34px, min(7vw, 11dvh), 116px);
+  line-height: 1.12;
+  overflow-wrap: anywhere;
+}
+.welcome-greeting h1 {
+  font-size: clamp(30px, min(5.2vw, 8dvh), 84px);
+}
+.welcome-greeting strong {
+  color: #f5d89e;
+}
+.welcome-greeting img {
+  width: min(66vw, 43dvh, 460px);
+  height: min(66vw, 43dvh, 460px);
+  object-fit: contain;
+  border: 2px solid #e6bc72;
+  border-radius: 18px;
+  background: #230e1c;
+  box-shadow: 0 12px 50px #14080e8c;
+}
+.welcome-projector .welcome-fullscreen {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  z-index: 1;
+  color: #fff4db;
+  border-color: #e6bc7270;
+  background: #321324;
+}
+.welcome-status {
+  position: absolute;
+  inset: auto 16px 14px;
+  color: #f2d49a;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .welcome-greeting {
+    animation: welcome-greeting-enter 420ms ease-out both;
+  }
+}
+@keyframes welcome-greeting-enter {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}

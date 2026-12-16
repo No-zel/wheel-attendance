@@ -7,7 +7,7 @@ import { useDepartments } from '../../hooks/useDepartments';
 import { useAuth } from '../../hooks/useAuth';
 import { useEventConnection } from '../../hooks/useEventConnection';
 import { useWorkspaceRefresh } from '../../hooks/useWorkspaceRefresh';
-import { api } from '../../services/api';
+import { api, ApiError } from '../../services/api';
 import { eventDate } from '../../lib/utils';
 import { Button } from '../../components/ui/button';
 import { Modal } from '../../components/ui/modal';
@@ -47,7 +47,9 @@ export function AttendanceWorkspace({ station = false }: { station?: boolean }) 
     refetchInterval: 15000,
   });
   if (events.isPending) return <Loading />;
-  if (events.error) return <ErrorState error={events.error} />;
+  const accessDenied = events.error instanceof ApiError && [401, 403].includes(events.error.status);
+  if (events.error && (!events.data || !registering || accessDenied))
+    return <ErrorState error={events.error} />;
   return (
     <>
       <div className="page-heading">
@@ -302,6 +304,7 @@ export function AttendanceWorkspace({ station = false }: { station?: boolean }) 
           </section>
           {registering && (
             <Modal title="Register attendance" onClose={() => setRegistering(false)}>
+              {events.error && <p role="status">Connection interrupted. Reconnecting…</p>}
               <RegistrationForm
                 eventId={event.id}
                 onSuccess={async () => {

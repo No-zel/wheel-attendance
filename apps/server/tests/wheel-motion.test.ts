@@ -83,8 +83,9 @@ test('pending motion accelerates smoothly from rest before cruising through the 
   const start = Date.parse(draw.startsAt);
   assert.equal(wheelMotion(draw, start - 100).rotation, 0);
   assert.equal(wheelMotion(draw, start).rotation, 0);
-  // The opening half-second visibly creeps, rather than immediately racing.
-  assert.ok(wheelMotion(draw, start + 500).rotation < 0.04);
+  const halfSecond = wheelMotion(draw, start + 500).rotation;
+  assert.ok(halfSecond > 0.003 && halfSecond < 0.01);
+  assert.ok(wheelMotion(draw, start + 1000).rotation < 0.3);
   let previousDistance = 0;
   for (let ms = 100; ms <= wheelStartMs; ms += 100) {
     const distance =
@@ -105,12 +106,12 @@ test('winner braking matches the running speed and only decelerates', () => {
     const from = 21.5;
     const to = winnerSettle(from, target);
     const distance = to - from;
-    assert.ok(distance >= (pendingWheelSpeed * seconds) / 5 - 1e-10);
-    assert.ok(distance < (pendingWheelSpeed * seconds) / 5 + 2 * Math.PI);
+    assert.ok(distance >= (pendingWheelSpeed * seconds) / 7 - 1e-10);
+    assert.ok(distance < (pendingWheelSpeed * seconds) / 7 + 2 * Math.PI);
     const initialSpeed = (settleRotation(from, to, 0.00001) - from) / (seconds * 0.00001);
     assert.ok(Math.abs(initialSpeed - pendingWheelSpeed) < 0.001);
-    // Spend the final half-second creeping less than six degrees onto the winner.
-    assert.ok(to - settleRotation(from, to, 0.8) < 0.1);
+    const finalHalfSecond = to - settleRotation(from, to, 0.8);
+    assert.ok(finalHalfSecond > 0.006 && finalHalfSecond < 0.04);
     assert.equal(settleRotation(from, to, 1), to);
   }
 });

@@ -3,6 +3,7 @@ import type { NamePickerState, RaffleState } from '@wheel/shared';
 // The shared presentation renders either wheel, while each keeps its own persisted picks.
 export function pickerPresentation(state: NamePickerState): RaffleState {
   const picked = state.draw;
+  const prize = { name: state.title, description: '', category: 'The Prize' };
   return {
     serverTime: state.serverTime,
     draw: picked
@@ -10,7 +11,7 @@ export function pickerPresentation(state: NamePickerState): RaffleState {
           id: picked.id,
           eventId: '',
           prizeId: '',
-          prize: { name: state.title, description: '', category: 'A LITTLE CHRISTMAS LUCK' },
+          prize,
           status: picked.winner ? 'confirmed' : 'spinning',
           startsAt: picked.startsAt,
           revealAt: picked.revealAt,
@@ -30,7 +31,7 @@ export function pickerPresentation(state: NamePickerState): RaffleState {
     waiting: {
       eligibleCount: state.names.length,
       wheelNames: state.names,
-      prize: { name: state.title, category: 'JUST FOR FUN', description: '', imageUrl: null },
+      prize: { ...prize, imageUrl: null },
     },
   };
 }

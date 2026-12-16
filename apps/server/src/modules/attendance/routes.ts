@@ -16,7 +16,7 @@ import type { Notify } from '../events/routes.js';
 import { eventRepository } from '../events/repository.js';
 import { lockEvent, assertEditable } from '../events/management.js';
 import { checkIn, correctAttendance } from './service.js';
-import { registerAttendance } from './registration.js';
+import { readWelcomeFeed, registerAttendance } from './registration.js';
 import { attendanceRepository } from './repository.js';
 const registrationUpload = multer({
   storage: multer.memoryStorage(),
@@ -124,6 +124,16 @@ export const csvCell = (value: unknown) => {
 export function attendanceRoutes(db: Knex, notify: Notify) {
   const router = Router();
   router.use(requireRoles('admin', 'registration_staff'));
+  router.get('/:eventId/welcome', async (req, res) => {
+    const eventId = z.uuid().parse(req.params.eventId);
+    const cursor = z
+      .string()
+      .regex(/^\d{1,19}$/)
+      .pipe(z.string().refine((value) => BigInt(value) <= 9223372036854775807n))
+      .optional()
+      .parse(req.query.cursor);
+    res.json(await readWelcomeFeed(db, eventId, cursor));
+  });
   router.get('/:eventId/entries', async (req, res) => {
     const eventId = z.uuid().parse(req.params.eventId),
       input = z

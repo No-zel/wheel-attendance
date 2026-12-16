@@ -36,8 +36,10 @@ export function questionGameRepository(db: Knex) {
         .orderBy('created_at')
         .orderBy('id'),
     preset: (id: string) => db<RoundRow>('question_game_presets').where({ id }).first(),
-    addPreset: (row: RoundRow) =>
-      db('question_game_presets').insert({ ...row, content: JSON.stringify(row.content) }),
+    addPresets: (rows: RoundRow[]) =>
+      db('question_game_presets').insert(
+        rows.map((row) => ({ ...row, content: JSON.stringify(row.content) })),
+      ),
     updatePreset: (eventId: string, id: string, content: GameQuestion) =>
       db('question_game_presets')
         .where({ event_id: eventId, id })

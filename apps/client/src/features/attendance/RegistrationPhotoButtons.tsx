@@ -3,7 +3,8 @@ import { Camera, Upload } from 'lucide-react';
 import { Button } from '../../components/ui/button';
 
 const photoTypes = 'image/jpeg,image/png';
-const cameraError = 'The camera preview could not start. Try again or choose a photo.';
+const cameraError =
+  'The live camera preview is unavailable. Open the device camera or choose a photo.';
 
 export function RegistrationPhotoButtons({
   onPhoto,
@@ -16,7 +17,10 @@ export function RegistrationPhotoButtons({
   const upload = useRef<HTMLInputElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const session = useRef<AbortController | null>(null);
-  const [status, setStatus] = useState<'closed' | 'opening' | 'ready' | 'capturing'>('closed');
+  const [status, setStatus] = useState<'closed' | 'opening' | 'ready' | 'capturing' | 'fallback'>(
+    'closed',
+  );
+  const cameraOpen = status === 'opening' || status === 'ready' || status === 'capturing';
 
   useEffect(() => {
     function closeOnPageHide() {
@@ -37,11 +41,25 @@ export function RegistrationPhotoButtons({
     setStatus('closed');
   }
 
+  function openDeviceCamera() {
+    closeCamera();
+    onError('');
+    camera.current?.click();
+  }
+
+  function showDeviceCameraFallback(message = cameraError) {
+    closeCamera();
+    setStatus('fallback');
+    onError(message);
+  }
+
   async function openCamera() {
     if (session.current) return;
     const preview = video.current;
-    if (!navigator.mediaDevices?.getUserMedia || !preview) {
-      camera.current?.click();
+    // Chrome on iOS can expose the live camera API even when its preview fails.
+    // Open the native capture input directly to preserve the user's tap.
+    if (/CriOS\//.test(navigator.userAgent) || !navigator.mediaDevices?.getUserMedia || !preview) {
+      openDeviceCamera();
       return;
     }
     const controller = new AbortController();
@@ -62,10 +80,7 @@ export function RegistrationPhotoButtons({
         return;
       }
       controller.signal.addEventListener('abort', stop, { once: true });
-      const timeout = window.setTimeout(() => {
-        closeCamera();
-        onError(cameraError);
-      }, 5000);
+      const timeout = window.setTimeout(() => showDeviceCameraFallback(), 5000);
       controller.signal.addEventListener('abort', () => window.clearTimeout(timeout), {
         once: true,
       });
@@ -77,8 +92,7 @@ export function RegistrationPhotoButtons({
       setStatus('ready');
     } catch {
       if (controller.signal.aborted) return;
-      closeCamera();
-      onError(cameraError);
+      showDeviceCameraFallback();
     }
   }
 
@@ -88,8 +102,7 @@ export function RegistrationPhotoButtons({
     if (!preview || !controller) return;
     const track = (preview.srcObject as MediaStream | null)?.getVideoTracks()[0];
     if (track?.readyState !== 'live' || track.muted || preview.readyState < 2) {
-      closeCamera();
-      onError('The camera stopped. Try again or choose a photo.');
+      showDeviceCameraFallback('The camera stopped. Open the device camera or choose a photo.');
       return;
     }
     const canvas = document.createElement('canvas');
@@ -104,16 +117,22 @@ export function RegistrationPhotoButtons({
       canvas.toBlob(
         (blob) => {
           if (controller.signal.aborted) return;
+          if (!blob) {
+            showDeviceCameraFallback(
+              'Could not save the selfie. Open the device camera or choose a photo.',
+            );
+            return;
+          }
           closeCamera();
-          if (blob) onPhoto(new File([blob], 'selfie.jpg', { type: 'image/jpeg' }));
-          else onError('Could not save the selfie. Try again or choose a photo.');
+          onPhoto(new File([blob], 'selfie.jpg', { type: 'image/jpeg' }));
         },
         'image/jpeg',
         0.9,
       );
     } catch {
-      closeCamera();
-      onError('Could not save the selfie. Try again or choose a photo.');
+      showDeviceCameraFallback(
+        'Could not save the selfie. Open the device camera or choose a photo.',
+      );
     }
   }
 
@@ -123,17 +142,21 @@ export function RegistrationPhotoButtons({
         className="registration-camera-preview"
         ref={video}
         aria-label="Selfie camera preview"
-        hidden={status === 'closed'}
+        hidden={!cameraOpen}
         muted
         playsInline
         autoPlay
       />
       {status === 'opening' && <p role="status">Starting camera…</p>}
       <div className="inline-actions wrap">
-        {status === 'closed' ? (
-          <Button type="button" variant="outline" onClick={() => void openCamera()}>
+        {!cameraOpen ? (
+          <Button
+            type="button"
+            variant="outline"
+            onClick={status === 'fallback' ? openDeviceCamera : () => void openCamera()}
+          >
             <Camera size={16} />
-            Take a selfie
+            {status === 'fallback' ? 'Open device camera' : 'Take a selfie'}
           </Button>
         ) : (
           <>
@@ -166,7 +189,7 @@ export function RegistrationPhotoButtons({
       <input
         ref={camera}
         type="file"
-        accept={photoTypes}
+        accept="image/*"
         capture="user"
         aria-label="Take a selfie with the device camera"
         className="registration-file-input"

@@ -321,6 +321,47 @@ test('preset edits during a live question leave the published question and its h
   assert.equal(JSON.stringify(publicState).includes('A future question'), false);
 });
 
+test('CSV preview and import preserve row order and leave the live question private and unchanged', async () => {
+  const admin = supertest.agent(app.app);
+  const csrf = (await admin.get('/api/auth/csrf')).body.csrfToken;
+  const login = await admin
+    .post('/api/auth/login')
+    .set('X-CSRF-Token', csrf)
+    .send({ email: 'admin@example.test', password })
+    .expect(200);
+  const path = `/api/question-game/${eventId}/presets/import`;
+  const before = await service.state(eventId);
+  const request = { version: before.presets.version, requestId: randomUUID() };
+  const csv =
+    '\uFEFFquestion,a,b,c,d,correct_answer\r\n"First, imported question?",One,Two,Three,Four,b\r\nSecond imported question?,Red,Green,Blue,Gold,D\r\n';
+  const upload = (url: string, body = csv) =>
+    admin
+      .post(url)
+      .set('X-CSRF-Token', login.body.csrfToken)
+      .attach('file', Buffer.from(body), 'questions.csv');
+
+  const preview = await upload(`${path}/preview`).expect(200);
+  assert.equal(preview.body.questions[0].correctAnswer, 'B');
+  assert.equal((await service.state(eventId)).presets.version, request.version);
+  await upload(path, csv.replace(',Gold,D', ',Gold,E')).query(request).expect(400);
+  assert.equal((await service.state(eventId)).presets.items.length, before.presets.items.length);
+  await upload(path).query(request).expect(200);
+  await upload(path).query(request).expect(200);
+  await upload(path)
+    .query({ ...request, requestId: randomUUID() })
+    .expect(409);
+  const after = await service.state(eventId);
+  assert.equal(after.presets.version, request.version + 1);
+  assert.equal(after.presets.items.length, before.presets.items.length + 2);
+  assert.deepEqual(
+    after.presets.items.slice(-2).map((item) => item.content),
+    preview.body.questions,
+  );
+  assert.deepEqual(after.content, before.content);
+  const publicState = await service.publicState(eventId);
+  assert.ok(!JSON.stringify(publicState).includes('imported question'));
+});
+
 test('public display is read-only and active-event only; admin commands require role and CSRF', async () => {
   const response = await supertest(app.app)
     .get(`/api/public/events/${code}/question-game`)

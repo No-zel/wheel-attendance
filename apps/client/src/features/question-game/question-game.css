@@ -582,6 +582,19 @@
   padding: 0;
   margin: 0;
 }
+.question-presets > .button {
+  margin-bottom: 14px;
+}
+.question-csv-preview {
+  max-height: 40dvh;
+  overflow-y: auto;
+  padding-inline-start: 24px;
+  list-style: decimal;
+  overflow-wrap: anywhere;
+}
+.question-csv-preview li {
+  margin-bottom: 10px;
+}
 .question-preset-card {
   padding: 18px;
   border: 1px solid var(--border);

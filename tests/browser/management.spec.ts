@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { config } from 'dotenv';
+import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
 config({ quiet: true });
 const code = `browser-event-${Date.now()}`;
@@ -64,6 +65,18 @@ test.describe.serial('Phase 2 event day workflow', () => {
     const dialog = page.getByRole('dialog', { name: 'Register attendance' });
     await dialog.getByLabel('Name', { exact: true }).fill('Admin Registered Guest');
     await dialog.getByLabel('Department', { exact: true }).fill('QA Team');
+    const photo = await sharp({
+      create: { width: 32, height: 32, channels: 3, background: '#c9a45c' },
+    })
+      .png()
+      .toBuffer();
+    await dialog
+      .getByLabel('Choose registration photo')
+      .setInputFiles({ name: 'photo.png', mimeType: 'image/png', buffer: photo });
+    await expect(dialog.getByAltText('Your registration photo preview')).toBeVisible();
+    await expect(dialog.getByLabel('Name', { exact: true })).toHaveValue('Admin Registered Guest');
+    await expect(dialog.getByLabel('Department', { exact: true })).toHaveValue('QA Team');
+    await dialog.getByRole('button', { name: 'Remove photo' }).click();
     await dialog.getByRole('button', { name: 'Save attendance' }).click();
     await expect(dialog).not.toBeVisible();
     const row = page
@@ -112,6 +125,12 @@ test.describe.serial('Phase 2 event day workflow', () => {
       });
       await guest.goto(`${new URL(page.url()).origin}/attendance/${code}`);
       const name = guest.getByLabel('Name', { exact: true });
+      const department = guest.getByLabel('Department', { exact: true });
+      await name.fill('Draft Guest');
+      await department.fill('Draft department');
+      await guest.reload();
+      await expect(name).toHaveValue('Draft Guest');
+      await expect(department).toHaveValue('Draft department');
       await name.fill('registered g');
       const match = guest
         .getByRole('list', { name: 'Matching roster names' })
@@ -120,7 +139,7 @@ test.describe.serial('Phase 2 event day workflow', () => {
       await name.blur();
       await match.tap();
       await expect(name).toHaveValue('Self Registered Guest');
-      await expect(guest.getByLabel('Department', { exact: true })).toHaveValue('QA Team');
+      await expect(department).toHaveValue('QA Team');
       await guest.getByRole('button', { name: 'Register and check in' }).click();
       await expect(guest.getByRole('alert')).toHaveText(
         'Take a selfie or choose a photo to register.',
@@ -130,13 +149,27 @@ test.describe.serial('Phase 2 event day workflow', () => {
       const capture = guest.getByRole('button', { name: 'Capture photo' });
       await expect(camera).toHaveAttribute('playsinline', '');
       await expect(capture).toBeEnabled();
+      const eventPath = `**/api/public/events/${code}`;
+      await guest.route(eventPath, (route) =>
+        route.fulfill({ status: 503, json: { error: 'Temporarily unavailable' } }),
+      );
+      await guest.evaluate(() => {
+        window.dispatchEvent(new Event('offline'));
+        window.dispatchEvent(new Event('online'));
+      });
+      await expect(guest.getByText('Connection interrupted. Reconnecting…')).toBeVisible();
       const track = await camera.evaluateHandle(
         (video: HTMLVideoElement) => (video.srcObject as MediaStream).getVideoTracks()[0],
       );
       await capture.tap();
       await expect(guest.getByAltText('Your registration photo preview')).toBeVisible();
+      await expect(name).toHaveValue('Self Registered Guest');
+      await expect(department).toHaveValue('QA Team');
       expect(await track.evaluate((source) => source?.readyState)).toBe('ended');
-      await guest.getByRole('button', { name: 'Remove photo' }).tap();
+      await guest.unroute(eventPath);
+      await guest.reload();
+      await expect(name).toHaveValue('Self Registered Guest');
+      await expect(department).toHaveValue('QA Team');
       const image = await sharp({
         create: { width: 1024, height: 1024, channels: 3, background: '#c9a45c' },
       })
@@ -147,6 +180,8 @@ test.describe.serial('Phase 2 event day workflow', () => {
         .getByLabel('Choose registration photo')
         .setInputFiles({ name: 'selfie.png', mimeType: 'image/png', buffer: image });
       await expect(guest.getByAltText('Your registration photo preview')).toBeVisible();
+      await expect(name).toHaveValue('Self Registered Guest');
+      await expect(department).toHaveValue('QA Team');
       expect(await guest.locator('body').evaluate((el) => el.scrollWidth)).toBeLessThanOrEqual(390);
       await guest.screenshot({ path: '.local/qa/self-registration-mobile.png', fullPage: true });
       await guest.getByRole('button', { name: 'Register and check in' }).click();
@@ -198,6 +233,9 @@ test.describe.serial('Phase 2 event day workflow', () => {
       const pool = await (await page.request.get(`/api/prizes?eventId=${eventId}`)).json();
       expect(pool.items).toHaveLength(0);
       await page.screenshot({ path: '.local/qa/direct-attendance.png', fullPage: true });
+      await guest.reload();
+      await expect(name).toHaveValue('');
+      await expect(department).toHaveValue('');
     } finally {
       await guest.close();
     }
@@ -224,6 +262,56 @@ test.describe.serial('Phase 2 event day workflow', () => {
     await dialog.getByRole('button', { name: 'Close dialog' }).click();
     await expect(page.getByAltText('Photo of Self Registered Guest')).toBeVisible();
   });
+  test('Chrome on iOS and a blocked live preview can open device capture', async ({
+    page,
+    browser,
+  }) => {
+    await page.goto('/login');
+    const origin = new URL(page.url()).origin;
+    const image = await sharp({
+      create: { width: 32, height: 32, channels: 3, background: '#c9a45c' },
+    })
+      .jpeg()
+      .toBuffer();
+    for (const chromeOnIos of [true, false]) {
+      const guest = await browser.newPage(
+        chromeOnIos
+          ? {
+              userAgent:
+                'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 CriOS/141.0 Mobile/15E148 Safari/604.1',
+            }
+          : {},
+      );
+      try {
+        await guest.addInitScript(() => {
+          navigator.mediaDevices.getUserMedia = async () => {
+            document.documentElement.dataset.liveCameraRequested = 'true';
+            throw new DOMException('Permission denied', 'NotAllowedError');
+          };
+        });
+        await guest.goto(`${origin}/attendance/${code}`);
+        const selfie = guest.getByRole('button', { name: 'Take a selfie', exact: true });
+        const fallback = guest.getByRole('button', { name: 'Open device camera', exact: true });
+        if (!chromeOnIos) {
+          await selfie.click();
+          await expect(guest.getByRole('alert')).toContainText(
+            'The live camera preview is unavailable',
+          );
+        }
+        const [chooser] = await Promise.all([
+          guest.waitForEvent('filechooser'),
+          (chromeOnIos ? selfie : fallback).click(),
+        ]);
+        expect(await chooser.element().getAttribute('capture')).toBe('user');
+        if (chromeOnIos)
+          expect(await guest.locator('html').getAttribute('data-live-camera-requested')).toBeNull();
+        await chooser.setFiles({ name: 'selfie.jpg', mimeType: 'image/jpeg', buffer: image });
+        await expect(guest.getByAltText('Your registration photo preview')).toBeVisible();
+      } finally {
+        await guest.close();
+      }
+    }
+  });
   test('staff sees attendance and photos but cannot create registrations or access admin tools', async ({
     page,
   }) => {
@@ -237,6 +325,74 @@ test.describe.serial('Phase 2 event day workflow', () => {
     ).toHaveCount(0);
     await expect(page.getByRole('button', { name: /Attendance history for/ })).toHaveCount(0);
     expect((await api(page, `/attendance/${eventId}/register`, {})).status()).toBe(403);
+  });
+  test('the private welcome projector displays each new registration once and returns to idle', async ({
+    page,
+    browser,
+  }) => {
+    test.setTimeout(45000);
+    await login(page);
+    await page.getByRole('link', { name: 'Christmas Welcome', exact: true }).click();
+    const [display] = await Promise.all([
+      page.waitForEvent('popup'),
+      page.getByRole('link', { name: 'Open welcome display' }).click(),
+    ]);
+    const guest = await browser.newPage();
+    try {
+      const idle = display.getByRole('heading', { name: 'Browser celebration', exact: true });
+      await expect(idle).toBeVisible();
+      await expect(display.getByText('Welcome to', { exact: true })).toBeVisible();
+      const origin = new URL(page.url()).origin;
+      await guest.goto(display.url());
+      await expect(guest).toHaveURL(/\/login$/);
+      expect(
+        (await guest.request.get(`${origin}/api/attendance/${eventId}/welcome`)).status(),
+      ).toBe(401);
+      const csrf = (await (await guest.request.get(`${origin}/api/auth/csrf`)).json()).csrfToken;
+      const photo = await sharp({
+        create: { width: 48, height: 48, channels: 3, background: '#c9a45c' },
+      })
+        .jpeg()
+        .toBuffer();
+      const register = (name: string, requestId: string) =>
+        guest.request.post(`${origin}/api/public/attendance/${code}/register`, {
+          headers: { 'X-CSRF-Token': csrf },
+          multipart: {
+            name,
+            department: 'QA Team',
+            requestId,
+            photo: { name: 'welcome.jpg', mimeType: 'image/jpeg', buffer: photo },
+          },
+        });
+      const firstId = randomUUID();
+      expect((await register('Welcome First', firstId)).status()).toBe(201);
+      expect((await register('Welcome First', firstId)).status()).toBe(200);
+      expect((await register('Welcome Second', randomUUID())).status()).toBe(201);
+      const first = display.getByRole('heading', { name: 'Say Hello to Welcome First' });
+      const second = display.getByRole('heading', { name: 'Say Hello to Welcome Second' });
+      await expect(first).toBeVisible();
+      const portrait = display.getByRole('img', { name: 'Registration photo of Welcome First' });
+      await expect
+        .poll(() => portrait.evaluate((el: HTMLImageElement) => el.naturalWidth))
+        .toBe(48);
+      expect(
+        (
+          await guest.request.get(new URL((await portrait.getAttribute('src'))!, origin).href)
+        ).status(),
+      ).toBe(401);
+      await expect(second).toHaveCount(0);
+      await expect(second).toBeVisible({ timeout: 12000 });
+      await expect(
+        display.getByRole('img', { name: 'Registration photo of Welcome Second' }),
+      ).toBeVisible();
+      await expect(idle).toBeVisible({ timeout: 12000 });
+      await expect(display.getByRole('img', { name: /Registration photo/ })).toHaveCount(0);
+      await display.reload();
+      await expect(idle).toBeVisible();
+    } finally {
+      await guest.close();
+      await display.close();
+    }
   });
   test('closing registration blocks new registrations and keeps attendance history', async ({
     page,
@@ -263,11 +419,11 @@ test.describe.serial('Phase 2 event day workflow', () => {
     await expect(
       page.getByRole('button', { name: 'Register attendance', exact: true }),
     ).toBeDisabled();
-    await expect(page.getByText('2 attendance records', { exact: true })).toBeVisible();
+    await expect(page.getByText('4 attendance records', { exact: true })).toBeVisible();
     const exported = await page.request.get(`/api/attendance/${eventId}/export?recordedOnly=true`);
     expect(exported.status()).toBe(200);
     const [header, ...records] = (await exported.text()).trim().split('\r\n');
-    expect(records).toHaveLength(2);
+    expect(records).toHaveLength(4);
     expect(header).toContain('"Group"');
     expect(records.find((line) => line.includes('"Self Registered"'))).toContain('"Group 4"');
   });

@@ -5,6 +5,7 @@ import { Maximize, Monitor, Timer, TreePine, Sparkles, Snowflake, Star } from 'l
 import {
   answerLetters,
   questionSchema,
+  questionPresetLimit,
   type GameQuestion,
   type QuestionGameCommand,
   type QuestionGameState,
@@ -18,6 +19,7 @@ import { newRequestId } from '../../lib/requestId';
 import { Button } from '../../components/ui/button';
 import { Empty, ErrorState, Loading } from '../../components/Feedback';
 import { AnswerReveal, useAnswerReveal } from './AnswerReveal';
+import { QuestionCsvImport } from './QuestionCsvImport';
 import './question-game.css';
 
 function useGame<T extends QuestionGameState>(path: string) {
@@ -302,6 +304,7 @@ function GameControls({
   const sending = useRef(false);
   const [editingPreset, setEditingPreset] = useState<{ id: string; version: number } | null>(null);
   const [notice, setNotice] = useState('');
+  const [importing, setImporting] = useState(false);
   const questionId = useId();
   const correctAnswerId = useId();
   const locked = pending || !active || disconnected;
@@ -454,12 +457,38 @@ function GameControls({
               <div>
                 <h2>Question presets</h2>
                 <p>
-                  Prepare up to 100 questions for this event. Load a preset to edit it or show it
-                  when you are ready.
+                  Prepare up to {questionPresetLimit} questions for this event. Load a preset to
+                  edit it or show it when you are ready.
                 </p>
               </div>
               <span>{data.presets.items.length} saved</span>
             </div>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={presetLocked || data.presets.items.length >= questionPresetLimit}
+              onClick={() => setImporting(true)}
+            >
+              Import CSV
+            </Button>
+            {importing && (
+              <QuestionCsvImport
+                path={path}
+                version={data.presets.version}
+                savedCount={data.presets.items.length}
+                onClose={() => setImporting(false)}
+                onImport={(saved, count) => {
+                  void client.cancelQueries({ queryKey: ['question-game', path] });
+                  client.setQueryData(['question-game', path], {
+                    ...saved,
+                    receivedAt: performance.now(),
+                  });
+                  setError('');
+                  setNotice(`Imported ${count} ${count === 1 ? 'question' : 'questions'}.`);
+                  setImporting(false);
+                }}
+              />
+            )}
             {data.presets.items.length ? (
               <ol className="question-preset-list">
                 {data.presets.items.map((preset, index) => (
@@ -579,7 +608,7 @@ function GameControls({
               disabled={
                 presetLocked ||
                 !questionSchema.safeParse(content).success ||
-                (!editingPreset && data.presets.items.length >= 100)
+                (!editingPreset && data.presets.items.length >= questionPresetLimit)
               }
               onClick={() =>
                 void savePreset({ type: 'save', id: editingPreset?.id ?? newRequestId(), content })

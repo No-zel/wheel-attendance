@@ -1,11 +1,38 @@
 import { createHash } from 'node:crypto';
 import type { Knex } from 'knex';
-import type { RegistrationInput, AttendanceResult } from '@wheel/shared';
+import type { RegistrationInput, AttendanceResult, WelcomeFeed } from '@wheel/shared';
 import { HttpError } from '../../middleware/errors.js';
 import { sanitizeImage } from '../../utils/image.js';
 import { audit } from '../../utils/audit.js';
 import { lockEvent } from '../events/management.js';
 import { attendanceRepository } from './repository.js';
+import { eventRepository } from '../events/repository.js';
+
+export async function readWelcomeFeed(
+  db: Knex,
+  eventId: string,
+  cursor?: string,
+): Promise<WelcomeFeed> {
+  const event = await eventRepository(db).byId(eventId);
+  if (!event) throw new HttpError(404, 'This event is unavailable.');
+  const repo = attendanceRepository(db);
+  if (cursor === undefined)
+    return {
+      eventName: event.name,
+      cursor: await repo.latestWelcomeSequence(eventId),
+      registrations: [],
+    };
+  const rows = await repo.welcomeRegistrations(eventId, cursor);
+  return {
+    eventName: event.name,
+    cursor: rows.at(-1)?.sequence ?? cursor,
+    registrations: rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      photoUrl: row.hasPhoto ? `/api/attendance/${eventId}/${row.participantId}/photo` : null,
+    })),
+  };
+}
 
 const digest = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
 export async function registerAttendance(

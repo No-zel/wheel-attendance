@@ -21,6 +21,7 @@ import * as audienceVoting from './migrations/019_audience_voting.js';
 import * as audienceNominations from './migrations/020_audience_nominations.js';
 import * as audienceNomineePhotos from './migrations/021_audience_nominee_photos.js';
 import * as eventParticipantGroups from './migrations/022_event_participant_groups.js';
+import * as welcomeRegistrations from './migrations/023_welcome_registrations.js';
 export function createDb(url: string): Knex {
   return knex({
     client: 'pg',
@@ -55,6 +56,7 @@ export const migrationConfig = {
       '020_audience_nominations',
       '021_audience_nominee_photos',
       '022_event_participant_groups',
+      '023_welcome_registrations',
     ],
     getMigrationName: (name: string) => name,
     getMigration: async (name: string) =>
@@ -100,6 +102,8 @@ export const migrationConfig = {
                                               ? audienceNominations
                                               : name === '021_audience_nominee_photos'
                                                 ? audienceNomineePhotos
-                                                : eventParticipantGroups,
+                                                : name === '022_event_participant_groups'
+                                                  ? eventParticipantGroups
+                                                  : welcomeRegistrations,
   },
 };

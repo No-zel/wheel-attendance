@@ -96,6 +96,7 @@ export function attendanceRepository(db: Knex) {
             registration_request_id: requestId,
             registration_key: key,
             registration_fingerprint: fingerprint,
+            welcome_sequence: db.raw("nextval('attendance_welcome_sequence')"),
           })
           .returning(['id', 'checked_in_at'])
       )[0],
@@ -104,6 +105,31 @@ export function attendanceRepository(db: Knex) {
         .where({ event_id: eventId, participant_id: participantId })
         .select('photo_data')
         .first(),
+    latestWelcomeSequence: async (eventId: string): Promise<string> => {
+      const latest = await db('attendance')
+        .where({ event_id: eventId })
+        .whereNotNull('welcome_sequence')
+        .orderBy('welcome_sequence', 'desc')
+        .select<{ welcome_sequence: string }[]>('welcome_sequence')
+        .first();
+      return latest?.welcome_sequence ?? '0';
+    },
+    welcomeRegistrations: (eventId: string, cursor: string) =>
+      db('attendance as a')
+        .join('participants as p', 'p.id', 'a.participant_id')
+        .where({ 'a.event_id': eventId, 'a.status': 'present' })
+        .where('a.welcome_sequence', '>', cursor)
+        .select<
+          { id: string; participantId: string; name: string; hasPhoto: boolean; sequence: string }[]
+        >(
+          'a.id',
+          'a.participant_id as participantId',
+          db.raw(`${fullName} AS name`),
+          db.raw('a.photo_data IS NOT NULL AS "hasPhoto"'),
+          'a.welcome_sequence as sequence',
+        )
+        .orderBy('a.welcome_sequence')
+        .limit(50),
     list: async (
       eventId: string,
       search: string,

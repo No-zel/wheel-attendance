@@ -77,6 +77,10 @@ test('admin pasted names drive a separate projector wheel, persist, and reveal t
     await captureWheelNames(display);
     await display.goto(`${new URL(page.url()).origin}/display/name-picker/${code}`);
     await expect(display.locator('.projector-prize h2')).toHaveText('Holiday Lucky Names');
+    const prizeLabel = display.locator('.projector-prize p');
+    await expect(prizeLabel).toHaveText('The Prize');
+    await expect(prizeLabel).toHaveCSS('text-transform', 'none');
+    await expect(display.locator('.projector-prize-icon .lucide-gift')).toBeVisible();
     await expect(display.locator('.projector-pool-count')).toContainText('3 Total Entries');
     await expectWheelName(display, 'Ana Santos');
     await page.getByRole('button', { name: 'Pick a name', exact: true }).click();
@@ -96,6 +100,7 @@ test('admin pasted names drive a separate projector wheel, persist, and reveal t
     await expect(display.locator('.projector-winner h3')).toHaveText(name, { timeout: 10000 });
     await expect(display.locator('.projector-department')).toHaveCount(0);
     await expect(display.locator('.projector-prize h2')).toHaveText('Holiday Lucky Names');
+    await expect(prizeLabel).toHaveText('The Prize');
     await expectWheelWinner(page, name);
     await expectWheelWinner(display, name);
     await expectWheelLandedAtAnnouncement(display, name);

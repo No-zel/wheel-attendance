@@ -32,6 +32,10 @@ import { Settings } from './pages/Settings';
 import { Planned } from './pages/Planned';
 import { PublicEvent } from './pages/PublicEvent';
 import { PresentationPage } from './features/presentation/PresentationPage';
+import {
+  ChristmasWelcomeProjector,
+  ChristmasWelcomeWorkspace,
+} from './features/presentation/ChristmasWelcome';
 import { ErrorState, Loading } from './components/Feedback';
 import { Button } from './components/ui/button';
 const client = new QueryClient({ defaultOptions: { queries: { retry: 1, staleTime: 15000 } } });
@@ -88,6 +92,7 @@ function App() {
           <Route path="events" element={<Events />} />
           <Route path="participants" element={<Navigate to="/admin/attendance" replace />} />
           <Route path="attendance" element={<AttendanceWorkspace />} />
+          <Route path="welcome" element={<ChristmasWelcomeWorkspace />} />
           <Route path="prizes" element={<Prizes />} />
           <Route path="wheel" element={<WheelWorkspace />} />
           <Route path="name-picker" element={<NamePickerWorkspace />} />
@@ -100,6 +105,7 @@ function App() {
         </Route>
       </Route>
       <Route element={<Protected roles={['admin', 'registration_staff']} />}>
+        <Route path="/display/welcome/:eventId" element={<ChristmasWelcomeProjector />} />
         <Route element={<StaffLayout />}>
           <Route path="/station" element={<AttendanceWorkspace station />} />
         </Route>
