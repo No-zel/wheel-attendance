@@ -165,7 +165,14 @@ export function Events() {
                 </div>
                 {event.status === 'active' && (
                   <div className="inline-actions wrap">
-                    <AttendanceQr code={event.code} open={event.registrationOpen} />
+                    <AttendanceQr
+                      code={event.code}
+                      open={
+                        event.status === 'active' &&
+                        event.registrationOpen &&
+                        event.selfServiceEnabled
+                      }
+                    />
                     <Button asChild variant="outline">
                       <a href={`/display/${event.code}`} target="_blank" rel="noreferrer">
                         <Monitor size={16} />

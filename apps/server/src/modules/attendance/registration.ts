@@ -16,15 +16,16 @@ export async function readWelcomeFeed(
   const event = await eventRepository(db).byId(eventId);
   if (!event) throw new HttpError(404, 'This event is unavailable.');
   const repo = attendanceRepository(db);
+  const details = { eventName: event.name, eventCode: event.code };
   if (cursor === undefined)
     return {
-      eventName: event.name,
+      ...details,
       cursor: await repo.latestWelcomeSequence(eventId),
       registrations: [],
     };
   const rows = await repo.welcomeRegistrations(eventId, cursor);
   return {
-    eventName: event.name,
+    ...details,
     cursor: rows.at(-1)?.sequence ?? cursor,
     registrations: rows.map((row) => ({
       id: row.id,

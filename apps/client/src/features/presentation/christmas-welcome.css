@@ -18,8 +18,15 @@
   text-align: center;
 }
 .welcome-stage {
-  position: relative;
   width: min(100%, 1300px);
+  display: grid;
+  justify-items: center;
+  align-items: center;
+  gap: clamp(12px, 3dvh, 32px);
+}
+.welcome-stage-greeting {
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: clamp(12px, 4vw, 64px);
 }
 .welcome-stage .feedback {
   justify-content: center;
@@ -55,13 +62,38 @@
   color: #f5d89e;
 }
 .welcome-greeting img {
-  width: min(66vw, 43dvh, 460px);
-  height: min(66vw, 43dvh, 460px);
+  width: min(100%, 66vw, 43dvh, 460px);
+  height: auto;
+  aspect-ratio: 1;
   object-fit: contain;
   border: 2px solid #e6bc72;
   border-radius: 18px;
   background: #230e1c;
   box-shadow: 0 12px 50px #14080e8c;
+}
+.welcome-registration {
+  display: grid;
+  width: clamp(128px, min(23vw, 32dvh), 280px);
+  padding-bottom: clamp(7px, 1.4dvh, 14px);
+  border-radius: 12px;
+  overflow: hidden;
+  background: #fffcf7;
+  color: #561c24;
+  font-size: clamp(13px, 1.6vw, 22px);
+  font-weight: 700;
+  text-decoration: none;
+  box-shadow: 0 12px 50px #14080e8c;
+}
+.welcome-registration img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.welcome-registration span {
+  padding-inline: 6px;
+}
+.welcome-stage-greeting .welcome-registration {
+  width: clamp(100px, min(23vw, 34dvh), 280px);
 }
 .welcome-projector .welcome-fullscreen {
   position: absolute;

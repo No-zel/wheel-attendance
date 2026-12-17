@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Gift, Maximize, Monitor } from 'lucide-react';
 import { useParams } from 'react-router-dom';
-import type { WelcomeFeed, WelcomeRegistration } from '@wheel/shared';
+import { welcomeFeedSchema, type WelcomeRegistration } from '@wheel/shared';
 import { Button } from '../../components/ui/button';
 import { Empty, ErrorState, Loading } from '../../components/Feedback';
 import { useEvents } from '../../hooks/useEvents';
 import { api, ApiError } from '../../services/api';
+import { useAttendanceQr } from '../attendance/useAttendanceQr';
 import { FestiveBackground } from './FestiveBackground';
 import './christmas-welcome.css';
 
@@ -62,6 +63,7 @@ export function ChristmasWelcomeProjector() {
 
 function WelcomeScreen({ eventId }: { eventId: string }) {
   const [eventName, setEventName] = useState('');
+  const [eventCode, setEventCode] = useState('');
   const [queue, setQueue] = useState<WelcomeRegistration[]>([]);
   const [connectionError, setConnectionError] = useState('');
   const [fullscreenError, setFullscreenError] = useState('');
@@ -75,10 +77,13 @@ function WelcomeScreen({ eventId }: { eventId: string }) {
     async function poll() {
       const query = cursor === undefined ? '' : `?${new URLSearchParams({ cursor })}`;
       try {
-        const feed = await api<WelcomeFeed>(path + query, { signal: controller.signal });
+        const feed = welcomeFeedSchema.parse(
+          await api<unknown>(path + query, { signal: controller.signal }),
+        );
         if (controller.signal.aborted) return;
         cursor = feed.cursor;
         setEventName(feed.eventName);
+        setEventCode(feed.eventCode);
         setConnectionError('');
         if (feed.registrations.length) setQueue((previous) => [...previous, ...feed.registrations]);
       } catch (e) {
@@ -86,6 +91,7 @@ function WelcomeScreen({ eventId }: { eventId: string }) {
         if (e instanceof ApiError && [401, 403, 404].includes(e.status)) {
           setQueue([]);
           setEventName('');
+          setEventCode('');
           setConnectionError(e.message);
           return;
         }
@@ -128,15 +134,20 @@ function WelcomeScreen({ eventId }: { eventId: string }) {
       >
         <Maximize size={19} />
       </Button>
-      <div className="welcome-stage">
-        {current ? (
-          <GuestGreeting key={current.id} guest={current} />
-        ) : eventName ? (
-          <div className="welcome-idle">
-            <Gift aria-hidden="true" />
-            <p>Welcome to</p>
-            <h1>{eventName}</h1>
-          </div>
+      <div className={`welcome-stage${current ? ' welcome-stage-greeting' : ''}`}>
+        {eventCode ? (
+          <>
+            {current ? (
+              <GuestGreeting key={current.id} guest={current} />
+            ) : (
+              <div className="welcome-idle">
+                <Gift aria-hidden="true" />
+                <p>Welcome to</p>
+                <h1>{eventName}</h1>
+              </div>
+            )}
+            <WelcomeAttendanceQr code={eventCode} />
+          </>
         ) : !connectionError ? (
           <Loading />
         ) : null}
@@ -147,6 +158,16 @@ function WelcomeScreen({ eventId }: { eventId: string }) {
         </p>
       )}
     </main>
+  );
+}
+
+function WelcomeAttendanceQr({ code }: { code: string }) {
+  const { url, image } = useAttendanceQr(code);
+  return (
+    <a className="welcome-registration" href={url} target="_blank" rel="noreferrer">
+      {image && <img src={image} alt="Attendance registration QR code" width={480} height={480} />}
+      <span>{image ? 'Scan to register' : 'Open attendance registration'}</span>
+    </a>
   );
 }
 

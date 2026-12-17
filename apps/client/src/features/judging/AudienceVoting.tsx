@@ -16,7 +16,7 @@ import { NameSearch, useNameSuggestions } from '../../components/NameSearch';
 import { Loading, ErrorState } from '../../components/Feedback';
 import './audience-voting.css';
 
-export function AudienceQr({ code }: { code: string }) {
+export function AudienceQr({ code, inDialog = false }: { code: string; inDialog?: boolean }) {
   const url = `${window.location.origin}/vote/${encodeURIComponent(code)}`;
   const [image, setImage] = useState(''),
     [error, setError] = useState('');
@@ -39,8 +39,12 @@ export function AudienceQr({ code }: { code: string }) {
         {image && <img src={image} width={260} height={260} alt="Audience voting QR code" />}
       </div>
       <div>
-        <span className="judging-eyebrow">AUDIENCE CHOICE</span>
-        <h2>Vote for Best Dancer</h2>
+        {!inDialog && (
+          <>
+            <span className="judging-eyebrow">AUDIENCE CHOICE</span>
+            <h2>Vote for Best Dancer</h2>
+          </>
+        )}
         <p>Scan to vote from your phone using your registered employee name.</p>
         <a href={url} target="_blank" rel="noreferrer">
           Open audience voting page
@@ -54,13 +58,11 @@ export function AudienceQr({ code }: { code: string }) {
 export function AudienceControls({
   state,
   eventId,
-  code,
   active,
   refresh,
 }: {
   state: JudgingState;
   eventId: string;
-  code: string;
   active: boolean;
   refresh: () => Promise<unknown>;
 }) {
@@ -157,7 +159,6 @@ export function AudienceControls({
         )}
       </div>
 
-      <AudienceQr code={code} />
       {status === 'closed' && (
         <div className="audience-reveal-controls">
           <h3>

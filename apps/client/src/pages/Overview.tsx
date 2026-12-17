@@ -323,7 +323,12 @@ export function Overview() {
               </Link>
             </div>
             <div className="qr-action">
-              <AttendanceQr code={event.code} open={event.registrationOpen} />
+              <AttendanceQr
+                code={event.code}
+                open={
+                  event.status === 'active' && event.registrationOpen && event.selfServiceEnabled
+                }
+              />
             </div>
           </section>
           <section className="panel winners-panel">

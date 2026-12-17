@@ -60,8 +60,10 @@ export function AttendanceWorkspace({ station = false }: { station?: boolean }) 
         {event && (
           <div className="inline-actions wrap">
             <AttendanceQr
+              key={event.id}
               code={event.code}
-              open={event.registrationOpen && event.selfServiceEnabled}
+              open={event.status === 'active' && event.registrationOpen && event.selfServiceEnabled}
+              buttonLabel="Show registration QR code"
             />
             {isAdmin && (
               <>

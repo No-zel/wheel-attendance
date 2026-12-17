@@ -132,6 +132,17 @@ test('registered attendees vote by employee name from mobile and Best Dancer is 
     await expect(qr).toHaveCount(0);
     await openVoting.click();
     await expect(page.getByText('Voting is open', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Vote for Best Dancer', exact: true }).click();
+    const votingDialog = page.getByRole('dialog', { name: 'Vote for Best Dancer' });
+    await expect(votingDialog.getByRole('img', { name: 'Audience voting QR code' })).toBeVisible();
+    const [ballot] = await Promise.all([
+      page.waitForEvent('popup'),
+      votingDialog.getByRole('link', { name: 'Open audience voting page' }).click(),
+    ]);
+    await expect(ballot).toHaveURL(`${origin}/vote/${code}`);
+    await expect(ballot.getByLabel('Employee Name', { exact: true })).toBeVisible();
+    await ballot.close();
+    await votingDialog.getByRole('button', { name: 'Close dialog' }).click();
     await expect(qr).toBeVisible();
     await expect(display.getByRole('link', { name: 'Open audience voting page' })).toHaveAttribute(
       'href',

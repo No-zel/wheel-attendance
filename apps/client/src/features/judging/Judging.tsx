@@ -12,6 +12,7 @@ import {
   TreePine,
   Sparkles,
   Snowflake,
+  Vote,
 } from 'lucide-react';
 import {
   judgingSetupSchema,
@@ -310,6 +311,7 @@ export function JudgingWorkspace() {
   });
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('');
+  const [showVoting, setShowVoting] = useState(false);
   const [invitation, setInvitation] = useState<{
     judge: string;
     image: string;
@@ -347,6 +349,7 @@ export function JudgingWorkspace() {
             onChange={(e) => {
               setSelected(e.target.value);
               setInvitation(null);
+              setShowVoting(false);
             }}
           >
             {events.data?.items.map((item) => (
@@ -355,6 +358,11 @@ export function JudgingWorkspace() {
               </option>
             ))}
           </select>
+          {state && (
+            <Button variant="outline" aria-haspopup="dialog" onClick={() => setShowVoting(true)}>
+              <Vote size={17} /> Vote for Best Dancer
+            </Button>
+          )}
           {state && (
             <a
               className="judging-display-link"
@@ -367,6 +375,11 @@ export function JudgingWorkspace() {
           )}
         </div>
       </header>
+      {state && showVoting && (
+        <Modal title="Vote for Best Dancer" onClose={() => setShowVoting(false)} wide>
+          <AudienceQr key={event.id} code={event.code} inDialog />
+        </Modal>
+      )}
       {error && (
         <p role="alert" className="notice">
           {error}
@@ -486,7 +499,6 @@ export function JudgingWorkspace() {
             key={event.id}
             state={state}
             eventId={event.id}
-            code={event.code}
             active={event.status === 'active'}
             refresh={() => query.refetch()}
           />

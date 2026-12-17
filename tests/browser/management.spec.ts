@@ -61,6 +61,18 @@ test.describe.serial('Phase 2 event day workflow', () => {
     await login(page);
     await expect(page.getByRole('link', { name: 'Participants', exact: true })).toHaveCount(0);
     await page.getByRole('link', { name: 'Attendance', exact: true }).click();
+    const showQr = page.getByRole('button', { name: 'Show registration QR code' });
+    await showQr.click();
+    const qrDialog = page.getByRole('dialog', { name: 'Attendance registration' });
+    const registrationUrl = new URL(`/attendance/${code}`, page.url()).href;
+    await expect(qrDialog.getByAltText('QR code for the event attendance page')).toBeVisible();
+    await expect(qrDialog.getByRole('link', { name: 'Open registration' })).toHaveAttribute(
+      'href',
+      registrationUrl,
+    );
+    await page.keyboard.press('Escape');
+    await expect(qrDialog).toBeHidden();
+    await expect(showQr).toBeFocused();
     await page.getByRole('button', { name: 'Register attendance', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Register attendance' });
     await dialog.getByLabel('Name', { exact: true }).fill('Admin Registered Guest');
@@ -118,8 +130,10 @@ test.describe.serial('Phase 2 event day workflow', () => {
           const canvas = document.createElement('canvas');
           const stream = canvas.captureStream();
           const context = canvas.getContext('2d')!;
-          context.fillStyle = '#c9a45c';
-          context.fillRect(0, 0, canvas.width, canvas.height);
+          context.fillStyle = 'red';
+          context.fillRect(0, 0, canvas.width / 2, canvas.height);
+          context.fillStyle = 'blue';
+          context.fillRect(canvas.width / 2, 0, canvas.width / 2, canvas.height);
           return stream;
         };
       });
@@ -149,6 +163,7 @@ test.describe.serial('Phase 2 event day workflow', () => {
       const capture = guest.getByRole('button', { name: 'Capture photo' });
       await expect(camera).toHaveAttribute('playsinline', '');
       await expect(capture).toBeEnabled();
+      await expect(camera).toHaveCSS('transform', 'none');
       const eventPath = `**/api/public/events/${code}`;
       await guest.route(eventPath, (route) =>
         route.fulfill({ status: 503, json: { error: 'Temporarily unavailable' } }),
@@ -162,7 +177,26 @@ test.describe.serial('Phase 2 event day workflow', () => {
         (video: HTMLVideoElement) => (video.srcObject as MediaStream).getVideoTracks()[0],
       );
       await capture.tap();
-      await expect(guest.getByAltText('Your registration photo preview')).toBeVisible();
+      const photo = guest.getByAltText('Your registration photo preview');
+      await expect(photo).toBeVisible();
+      const colors = await photo.evaluate(async (image: HTMLImageElement) => {
+        await image.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = image.naturalWidth;
+        canvas.height = image.naturalHeight;
+        const context = canvas.getContext('2d')!;
+        context.drawImage(image, 0, 0);
+        return [0.25, 0.75].map((position) => {
+          const [red, , blue] = context.getImageData(
+            canvas.width * position,
+            canvas.height / 2,
+            1,
+            1,
+          ).data;
+          return red! > blue! ? 'red' : 'blue';
+        });
+      });
+      expect(colors).toEqual(['red', 'blue']);
       await expect(name).toHaveValue('Self Registered Guest');
       await expect(department).toHaveValue('QA Team');
       expect(await track.evaluate((source) => source?.readyState)).toBe('ended');
@@ -343,6 +377,16 @@ test.describe.serial('Phase 2 event day workflow', () => {
       await expect(idle).toBeVisible();
       await expect(display.getByText('Welcome to', { exact: true })).toBeVisible();
       const origin = new URL(page.url()).origin;
+      const qr = display.getByRole('img', { name: 'Attendance registration QR code' });
+      await expect(qr).toBeVisible();
+      await expect(display.getByRole('link', { name: /Scan to register/ })).toHaveAttribute(
+        'href',
+        `${origin}/attendance/${code}`,
+      );
+      const idleTitle = (await idle.boundingBox())!;
+      const idleQr = (await qr.boundingBox())!;
+      expect(idleQr.y).toBeGreaterThan(idleTitle.y + idleTitle.height);
+      expect(idleQr.x + idleQr.width / 2).toBeCloseTo(idleTitle.x + idleTitle.width / 2, 0);
       await guest.goto(display.url());
       await expect(guest).toHaveURL(/\/login$/);
       expect(
@@ -375,6 +419,8 @@ test.describe.serial('Phase 2 event day workflow', () => {
       await expect
         .poll(() => portrait.evaluate((el: HTMLImageElement) => el.naturalWidth))
         .toBe(48);
+      const portraitBox = (await portrait.boundingBox())!;
+      expect((await qr.boundingBox())!.x).toBeGreaterThan(portraitBox.x + portraitBox.width);
       expect(
         (
           await guest.request.get(new URL((await portrait.getAttribute('src'))!, origin).href)
@@ -387,6 +433,7 @@ test.describe.serial('Phase 2 event day workflow', () => {
       ).toBeVisible();
       await expect(idle).toBeVisible({ timeout: 12000 });
       await expect(display.getByRole('img', { name: /Registration photo/ })).toHaveCount(0);
+      expect(await qr.boundingBox()).toEqual(idleQr);
       await display.reload();
       await expect(idle).toBeVisible();
     } finally {

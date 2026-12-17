@@ -69,6 +69,7 @@ body {
   max-height: 320px;
   border-radius: 12px;
   object-fit: contain;
+  transform: none;
 }
 .registration-form .registration-file-input {
   display: none;
@@ -1190,6 +1191,9 @@ dd {
 }
 .qr-dialog input {
   font-size: 11px;
+}
+.qr-dialog > .inline-actions {
+  margin-top: 12px;
 }
 .login-page {
   min-height: 100vh;

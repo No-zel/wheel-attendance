@@ -112,6 +112,7 @@ export function RegistrationPhotoButtons({
     try {
       const context = canvas.getContext('2d');
       if (!context) throw new Error('Canvas unavailable');
+      // Preserve the live preview's orientation in the captured selfie.
       context.drawImage(preview, 0, 0, canvas.width, canvas.height);
       setStatus('capturing');
       canvas.toBlob(
